@@ -11,7 +11,6 @@ from .system import System
 from .system_context import SystemContext
 from .system_status import SystemStatus
 
-
 _UPDATE_STEPS: tuple[Callable[[AppSubsystem, SystemContext], SystemStatus], ...] = (
     lambda subsystem, ctx: subsystem.on_early_update(ctx),
     lambda subsystem, ctx: subsystem.on_fixed_update(ctx),
@@ -26,9 +25,7 @@ class App(System[AppSubsystem]):
     _subsystem_base: ClassVar[type[Subsystem]] = AppSubsystem
 
     @override
-    def add_subsystem[TEntry: AppSubsystem](
-        self,
-        subsystem_type: type[TEntry]) -> TEntry:
+    def add_subsystem[TEntry: AppSubsystem](self, subsystem_type: type[TEntry]) -> TEntry:
         """시작 전에 지정한 타입의 앱 서브시스템을 등록합니다.
 
         Args:
@@ -46,12 +43,11 @@ class App(System[AppSubsystem]):
             return subsystem
 
         raise TypeError(
-            f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다.")
+            f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다."
+        )
 
     @override
-    def get_subsystem[TEntry: AppSubsystem](
-        self,
-        subsystem_type: type[TEntry]) -> TEntry | None:
+    def get_subsystem[TEntry: AppSubsystem](self, subsystem_type: type[TEntry]) -> TEntry | None:
         """지정한 타입으로 등록된 앱 서브시스템을 조회합니다.
 
         Args:

@@ -19,9 +19,7 @@ class Engine(System[EngineSubsystem]):
     _subsystem_base: ClassVar[type[Subsystem]] = EngineSubsystem
 
     @override
-    def add_subsystem[TEntry: EngineSubsystem](
-        self,
-        subsystem_type: type[TEntry]) -> TEntry:
+    def add_subsystem[TEntry: EngineSubsystem](self, subsystem_type: type[TEntry]) -> TEntry:
         """시작 전에 지정한 타입의 엔진 서브시스템을 등록합니다.
 
         Args:
@@ -39,12 +37,11 @@ class Engine(System[EngineSubsystem]):
             return subsystem
 
         raise TypeError(
-            f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다.")
+            f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다."
+        )
 
     @override
-    def get_subsystem[TEntry: EngineSubsystem](
-        self,
-        subsystem_type: type[TEntry]) -> TEntry | None:
+    def get_subsystem[TEntry: EngineSubsystem](self, subsystem_type: type[TEntry]) -> TEntry | None:
         """지정한 타입으로 등록된 엔진 서브시스템을 조회합니다.
 
         Args:
@@ -105,7 +102,9 @@ class Engine(System[EngineSubsystem]):
             RuntimeError: 콜백 처리 중이거나 엔진이 실행 중이 아니거나 컨텍스트 엔진이 다른 경우
         """
         if self.is_dispatching:
-            raise RuntimeError("서브시스템 콜백을 처리하는 동안에는 실행 단계를 처리할 수 없습니다.")
+            raise RuntimeError(
+                "서브시스템 콜백을 처리하는 동안에는 실행 단계를 처리할 수 없습니다."
+            )
 
         if not self.is_running:
             raise RuntimeError("엔진 프레임을 실행하기 전에 엔진을 시작해야 합니다.")
@@ -114,16 +113,14 @@ class Engine(System[EngineSubsystem]):
             raise RuntimeError("엔진 프레임을 실행할 컨텍스트의 엔진이 일치하지 않습니다.")
 
         status: SystemStatus = self._dispatch(
-            context,
-            EngineSubsystem,
-            lambda subsystem, ctx: subsystem.on_pre_tick(ctx))
+            context, EngineSubsystem, lambda subsystem, ctx: subsystem.on_pre_tick(ctx)
+        )
         if status is not SystemStatus.CONTINUE:
             return status
 
         status = self._dispatch(
-            context,
-            EngineSubsystem,
-            lambda subsystem, ctx: subsystem.on_tick(ctx))
+            context, EngineSubsystem, lambda subsystem, ctx: subsystem.on_tick(ctx)
+        )
         if status is not SystemStatus.CONTINUE:
             return status
 
@@ -132,6 +129,5 @@ class Engine(System[EngineSubsystem]):
             return status
 
         return self._dispatch(
-            context,
-            EngineSubsystem,
-            lambda subsystem, ctx: subsystem.on_post_tick(ctx))
+            context, EngineSubsystem, lambda subsystem, ctx: subsystem.on_post_tick(ctx)
+        )
