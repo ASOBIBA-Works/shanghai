@@ -1,0 +1,59 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Editor 실행",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "editor",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src/runtime:${workspaceFolder}/src"
+      },
+      "windows": {
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}/src/runtime;${workspaceFolder}/src"
+        }
+      }
+    },
+    {
+      "name": "Editor 버전 출력 (--version)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "editor",
+      "args": [
+        "--version"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src/runtime:${workspaceFolder}/src"
+      },
+      "windows": {
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}/src/runtime;${workspaceFolder}/src"
+        }
+      }
+    },
+    {
+      "name": "현재 Python 파일 실행",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true,
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/src/runtime:${workspaceFolder}/src"
+      },
+      "windows": {
+        "env": {
+          "PYTHONPATH": "${workspaceFolder}/src/runtime;${workspaceFolder}/src"
+        }
+      }
+    }
+  ]
+}
