@@ -1,0 +1,40 @@
+name: Check Lint
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Check Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run ruff lint checks
+        run: |
+          if [ -z "$(find src -type f \( -name '*.py' -o -name '*.pyi' \) -print -quit 2>/dev/null)" ]; then
+            echo "No Python files found to analyze."
+            exit 0
+          fi
+          pipx run ruff --version
+          pipx run ruff check src
