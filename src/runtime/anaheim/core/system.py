@@ -50,18 +50,13 @@ class System[TSubsystem: Subsystem]:
             TypeError: 해당 시스템이 소유할 수 없는 서브시스템 타입인 경우
         """
         if self.is_dispatching:
-            raise RuntimeError(
-                "서브시스템 콜백을 처리하는 동안에는 새 서브시스템을 등록할 수 없습니다."
-            )
+            raise RuntimeError("서브시스템 콜백을 처리하는 동안에는 새 서브시스템을 등록할 수 없습니다.")
 
         if self.is_running:
             raise RuntimeError("시스템을 실행하는 동안에는 새 서브시스템을 등록할 수 없습니다.")
 
         if not issubclass(subsystem_type, self._subsystem_base):
-            raise TypeError(
-                f"{type(self).__name__}에 등록할 수 없는 서브시스템 타입입니다: "
-                f"{subsystem_type.__name__}"
-            )
+            raise TypeError(f"{type(self).__name__}에 등록할 수 없는 서브시스템 타입입니다: {subsystem_type.__name__}")
 
         existing = self.get_subsystem(subsystem_type)
         if existing is not None:
@@ -81,9 +76,7 @@ class System[TSubsystem: Subsystem]:
             RuntimeError: 실행 중이거나 콜백 처리 중에 제거하는 경우
         """
         if self.is_dispatching:
-            raise RuntimeError(
-                "서브시스템 콜백을 처리하는 동안에는 서브시스템을 제거할 수 없습니다."
-            )
+            raise RuntimeError("서브시스템 콜백을 처리하는 동안에는 서브시스템을 제거할 수 없습니다.")
 
         if self.is_running:
             raise RuntimeError("시스템을 실행하는 동안에는 서브시스템을 제거할 수 없습니다.")
@@ -210,9 +203,7 @@ class System[TSubsystem: Subsystem]:
             RuntimeError: 시스템이 실행 중이 아니거나 콜백 처리 중인 경우
         """
         if self.is_dispatching:
-            raise RuntimeError(
-                "서브시스템 콜백을 처리하는 동안에는 실행 단계를 처리할 수 없습니다."
-            )
+            raise RuntimeError("서브시스템 콜백을 처리하는 동안에는 실행 단계를 처리할 수 없습니다.")
 
         if not self._is_running:
             raise RuntimeError("서브시스템 실행 단계를 처리하기 전에 시스템을 시작해야 합니다.")
