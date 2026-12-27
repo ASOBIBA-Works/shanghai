@@ -6,6 +6,7 @@ from ctypes import byref, c_int
 from typing import Final
 
 from .._dependencies import SDL
+from .._dependencies._sdl3_helpers import _check_sdl_result, _get_sdl_error, _to_int
 
 
 class Display:
@@ -166,22 +167,3 @@ class Display:
 
         SDL.DestroyWindow(handle)
         self._handle = None
-
-
-def _to_int(value: int | SDL.CDataInt) -> int:
-    if isinstance(value, int):
-        return value
-
-    return int(value.value)
-
-
-def _get_sdl_error() -> str:
-    error: bytes | None = SDL.GetError()
-    return error.decode("utf-8", errors="replace") if error is not None else ""
-
-
-def _check_sdl_result(success: bool, operation: str) -> None:
-    if success:
-        return
-
-    raise RuntimeError(f"{operation}에 실패했습니다. {_get_sdl_error()}")

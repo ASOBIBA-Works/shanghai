@@ -6,8 +6,9 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Final, cast, override
 
 from .._dependencies import SDL
+from .._dependencies._sdl3_helpers import _to_int
 from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
-from .display import Display, _to_int
+from .display import Display
 from .display_events import (
     DisplayCloseEvent,
     DisplayCreateEvent,
