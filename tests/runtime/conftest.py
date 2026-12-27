@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 
+from anaheim._dependencies import _sdl3_helpers as sdl3_helpers_module
 from anaheim.platform import display as display_module
 from anaheim.platform import display_subsystem as display_subsystem_module
 
@@ -267,4 +268,5 @@ def mock_sdl(monkeypatch: pytest.MonkeyPatch) -> MockSDL:
     sdl: MockSDL = MockSDL()
     monkeypatch.setattr(display_module, "SDL", sdl)
     monkeypatch.setattr(display_subsystem_module, "SDL", sdl)
+    monkeypatch.setattr(sdl3_helpers_module, "SDL", sdl)
     return sdl
