@@ -13,7 +13,7 @@ from .display_events import (
 from .display_options import DisplayOptions, DisplayShowMode
 from .display_subsystem import DisplaySubsystem
 from .event import Event
-from .event_subsystem import EventSubsystem, ListenerId
+from .event_subsystem import EventSubsystem
 
 __all__ = [
     "Display",
@@ -29,5 +29,4 @@ __all__ = [
     "DisplaySubsystem",
     "Event",
     "EventSubsystem",
-    "ListenerId",
 ]
