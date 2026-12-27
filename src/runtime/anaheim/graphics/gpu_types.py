@@ -1,0 +1,598 @@
+"""SDL3 GPU 파이프라인·패스·샘플러에서 공유하는 열거형과 값 타입을 정의합니다."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum, IntFlag, auto
+from typing import Final
+
+from .._dependencies import SDL
+
+UINT32_MAX: Final[int] = 2**32 - 1
+"""부호 없는 32비트 정수의 최댓값."""
+
+INT32_MAX: Final[int] = 2**31 - 1
+"""부호 있는 32비트 정수의 최댓값."""
+
+
+class GPUShaderFormat(IntFlag):
+    """GPU 장치가 지원하는 셰이더 바이트코드 형식을 정의합니다."""
+
+    INVALID = 0
+    """유효하지 않은 셰이더 형식을 의미합니다."""
+
+    PRIVATE = 1 << 0
+    """백엔드 전용 비공개 셰이더 형식을 의미합니다."""
+
+    SPIRV = 1 << 1
+    """Vulkan용 SPIR-V 바이트코드를 의미합니다."""
+
+    DXBC = 1 << 2
+    """Direct3D 11/12용 DXBC 바이트코드를 의미합니다."""
+
+    DXIL = 1 << 3
+    """Direct3D 12용 DXIL 바이트코드를 의미합니다."""
+
+    MSL = 1 << 4
+    """Metal 셰이딩 언어 소스를 의미합니다."""
+
+    METALLIB = 1 << 5
+    """사전 컴파일된 Metal 라이브러리를 의미합니다."""
+
+
+DEFAULT_SHADER_FORMATS: Final[GPUShaderFormat] = (
+    GPUShaderFormat.SPIRV | GPUShaderFormat.DXIL | GPUShaderFormat.MSL
+)
+"""플랫폼 기본 셰이더 형식 조합."""
+
+
+class GPUTextureFormat(Enum):
+    """텍스처와 렌더 타깃의 픽셀 형식을 정의합니다."""
+
+    INVALID = auto()
+    """유효하지 않은 픽셀 형식을 의미합니다."""
+
+    R8G8B8A8_UNORM = auto()
+    """선형 RGBA 8비트 정규화 형식을 의미합니다."""
+
+    B8G8R8A8_UNORM = auto()
+    """선형 BGRA 8비트 정규화 형식을 의미합니다."""
+
+    R8G8B8A8_UNORM_SRGB = auto()
+    """sRGB RGBA 8비트 정규화 형식을 의미합니다."""
+
+    B8G8R8A8_UNORM_SRGB = auto()
+    """sRGB BGRA 8비트 정규화 형식을 의미합니다."""
+
+    D16_UNORM = auto()
+    """16비트 정규화 깊이 형식을 의미합니다."""
+
+    D24_UNORM = auto()
+    """24비트 정규화 깊이 형식을 의미합니다."""
+
+    D32_FLOAT = auto()
+    """32비트 부동소수점 깊이 형식을 의미합니다."""
+
+    D24_UNORM_S8_UINT = auto()
+    """24비트 깊이와 8비트 스텐실 혼합 형식을 의미합니다."""
+
+    D32_FLOAT_S8_UINT = auto()
+    """32비트 부동소수점 깊이와 8비트 스텐실 혼합 형식을 의미합니다."""
+
+
+class GPUPrimitiveTopology(Enum):
+    """정점 데이터를 도형으로 조립하는 방식을 정의합니다."""
+
+    TRIANGLE_LIST = auto()
+    """연속된 3개의 정점마다 삼각형을 구성함을 의미합니다."""
+
+    TRIANGLE_STRIP = auto()
+    """이전 정점과 이어서 삼각형 띠를 구성함을 의미합니다."""
+
+    LINE_LIST = auto()
+    """연속된 2개의 정점마다 선분을 구성함을 의미합니다."""
+
+    LINE_STRIP = auto()
+    """연속된 정점을 연결해 선 띠를 구성함을 의미합니다."""
+
+    POINT_LIST = auto()
+    """각 정점을 독립된 점으로 그림을 의미합니다."""
+
+
+class GPUFillMode(Enum):
+    """삼각형 래스터화 채움 방식을 정의합니다."""
+
+    FILL = auto()
+    """삼각형 내부를 채워 그림을 의미합니다."""
+
+    LINE = auto()
+    """삼각형 외곽선을 와이어프레임으로 그림을 의미합니다."""
+
+
+class GPUCullMode(Enum):
+    """삼각형 면 제거 기준을 정의합니다."""
+
+    NONE = auto()
+    """앞면과 뒷면을 모두 그림을 의미합니다."""
+
+    FRONT = auto()
+    """앞면을 제거함을 의미합니다."""
+
+    BACK = auto()
+    """뒷면을 제거함을 의미합니다."""
+
+
+class GPUFrontFace(Enum):
+    """삼각형 앞면의 정점 감기 방향을 정의합니다."""
+
+    COUNTER_CLOCKWISE = auto()
+    """반시계 방향을 앞면으로 간주함을 의미합니다."""
+
+    CLOCKWISE = auto()
+    """시계 방향을 앞면으로 간주함을 의미합니다."""
+
+
+class GPUCompareOp(Enum):
+    """깊이 및 스텐실 비교 연산을 정의합니다."""
+
+    INVALID = auto()
+    """유효하지 않은 비교 연산을 의미합니다."""
+
+    NEVER = auto()
+    """항상 실패함을 의미합니다."""
+
+    LESS = auto()
+    """기존 값보다 작을 때 통과함을 의미합니다."""
+
+    EQUAL = auto()
+    """기존 값과 같을 때 통과함을 의미합니다."""
+
+    LESS_OR_EQUAL = auto()
+    """기존 값보다 작거나 같을 때 통과함을 의미합니다."""
+
+    GREATER = auto()
+    """기존 값보다 클 때 통과함을 의미합니다."""
+
+    NOT_EQUAL = auto()
+    """기존 값과 다를 때 통과함을 의미합니다."""
+
+    GREATER_OR_EQUAL = auto()
+    """기존 값보다 크거나 같을 때 통과함을 의미합니다."""
+
+    ALWAYS = auto()
+    """항상 통과함을 의미합니다."""
+
+
+class GPUBlendFactor(Enum):
+    """색상 블렌딩 계수를 정의합니다."""
+
+    ZERO = auto()
+    """0 계수를 의미합니다."""
+
+    ONE = auto()
+    """1 계수를 의미합니다."""
+
+    SRC_COLOR = auto()
+    """원본 색상 계수를 의미합니다."""
+
+    ONE_MINUS_SRC_COLOR = auto()
+    """1에서 원본 색상을 뺀 계수를 의미합니다."""
+
+    DST_COLOR = auto()
+    """대상 색상 계수를 의미합니다."""
+
+    ONE_MINUS_DST_COLOR = auto()
+    """1에서 대상 색상을 뺀 계수를 의미합니다."""
+
+    SRC_ALPHA = auto()
+    """원본 알파 계수를 의미합니다."""
+
+    ONE_MINUS_SRC_ALPHA = auto()
+    """1에서 원본 알파를 뺀 계수를 의미합니다."""
+
+    DST_ALPHA = auto()
+    """대상 알파 계수를 의미합니다."""
+
+    ONE_MINUS_DST_ALPHA = auto()
+    """1에서 대상 알파를 뺀 계수를 의미합니다."""
+
+
+class GPUBlendOp(Enum):
+    """색상 블렌딩 연산을 정의합니다."""
+
+    ADD = auto()
+    """원본과 대상을 더함을 의미합니다."""
+
+    SUBTRACT = auto()
+    """원본에서 대상을 뺌을 의미합니다."""
+
+    REVERSE_SUBTRACT = auto()
+    """대상에서 원본을 뺌을 의미합니다."""
+
+    MIN = auto()
+    """두 값 중 최솟값을 취함을 의미합니다."""
+
+    MAX = auto()
+    """두 값 중 최댓값을 취함을 의미합니다."""
+
+
+class GPUVertexElementFormat(Enum):
+    """정점 속성의 데이터 형식을 정의합니다."""
+
+    FLOAT = auto()
+    """32비트 부동소수점 1개를 의미합니다."""
+
+    FLOAT2 = auto()
+    """32비트 부동소수점 2개를 의미합니다."""
+
+    FLOAT3 = auto()
+    """32비트 부동소수점 3개를 의미합니다."""
+
+    FLOAT4 = auto()
+    """32비트 부동소수점 4개를 의미합니다."""
+
+    UBYTE4_NORM = auto()
+    """부호 없는 8비트 정수 4개 정규화 형식을 의미합니다."""
+
+    @property
+    def byte_size(self) -> int:
+        """속성 하나가 차지하는 바이트 크기를 반환합니다."""
+        sizes: dict[GPUVertexElementFormat, int] = {
+            GPUVertexElementFormat.FLOAT: 4,
+            GPUVertexElementFormat.FLOAT2: 8,
+            GPUVertexElementFormat.FLOAT3: 12,
+            GPUVertexElementFormat.FLOAT4: 16,
+            GPUVertexElementFormat.UBYTE4_NORM: 4,
+        }
+        return sizes[self]
+
+
+class GPUVertexInputRate(Enum):
+    """정점 버퍼 데이터가 갱신되는 주기를 정의합니다."""
+
+    VERTEX = auto()
+    """정점마다 다음 데이터를 읽음을 의미합니다."""
+
+    INSTANCE = auto()
+    """인스턴스마다 다음 데이터를 읽음을 의미합니다."""
+
+
+class GPUIndexElementSize(Enum):
+    """인덱스 버퍼 원소의 비트 크기를 정의합니다."""
+
+    UINT16 = auto()
+    """16비트 부호 없는 정수 인덱스를 의미합니다."""
+
+    UINT32 = auto()
+    """32비트 부호 없는 정수 인덱스를 의미합니다."""
+
+    @property
+    def byte_size(self) -> int:
+        """인덱스 하나가 차지하는 바이트 크기를 반환합니다."""
+        return 2 if self is GPUIndexElementSize.UINT16 else 4
+
+
+class GPUFilter(Enum):
+    """텍스처 샘플링 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 텍셀을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """주변 텍셀을 선형 보간함을 의미합니다."""
+
+
+class GPUSamplerMipmapMode(Enum):
+    """밉맵 레벨 선택 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 밉맵 레벨을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """인접한 두 밉맵 레벨을 선형 보간함을 의미합니다."""
+
+
+class GPUSamplerAddressMode(Enum):
+    """UV 범위를 벗어난 텍스처 좌표 처리 방식을 정의합니다."""
+
+    REPEAT = auto()
+    """텍스처를 반복함을 의미합니다."""
+
+    MIRRORED_REPEAT = auto()
+    """텍스처를 뒤집어 반복함을 의미합니다."""
+
+    CLAMP_TO_EDGE = auto()
+    """가장자리 텍셀 색상으로 고정함을 의미합니다."""
+
+
+class GPULoadOp(Enum):
+    """렌더 패스 시작 시 타깃 내용을 처리하는 방식을 정의합니다."""
+
+    LOAD = auto()
+    """기존 타깃 내용을 유지함을 의미합니다."""
+
+    CLEAR = auto()
+    """지정한 초기값으로 타깃을 채움을 의미합니다."""
+
+    DONT_CARE = auto()
+    """기존 타깃 내용을 보존하지 않음을 의미합니다."""
+
+
+class GPUStoreOp(Enum):
+    """렌더 패스 종료 시 타깃 내용을 저장하는 방식을 정의합니다."""
+
+    STORE = auto()
+    """렌더링 결과를 메모리에 저장함을 의미합니다."""
+
+    DONT_CARE = auto()
+    """렌더링 결과를 저장하지 않음을 의미합니다."""
+
+    RESOLVE = auto()
+    """멀티샘플 결과를 해소 타깃에 기록함을 의미합니다."""
+
+    RESOLVE_AND_STORE = auto()
+    """멀티샘플 결과를 해소하고 원본도 저장함을 의미합니다."""
+
+
+@dataclass(frozen=True, slots=True)
+class GPUColor:
+    """정규화된 RGBA 부동소수점 색상을 정의합니다."""
+
+    r: float = 0.0
+    """적색 성분."""
+
+    g: float = 0.0
+    """녹색 성분."""
+
+    b: float = 0.0
+    """청색 성분."""
+
+    a: float = 1.0
+    """알파 성분."""
+
+
+@dataclass(frozen=True, slots=True)
+class GPUViewport:
+    """클립 공간을 화면 픽셀 좌표로 매핑하는 뷰포트를 정의합니다."""
+
+    x: float
+    """뷰포트 왼쪽 X 좌표."""
+
+    y: float
+    """뷰포트 위쪽 Y 좌표."""
+
+    width: float
+    """뷰포트 너비."""
+
+    height: float
+    """뷰포트 높이."""
+
+    min_depth: float = 0.0
+    """최소 깊이 값."""
+
+    max_depth: float = 1.0
+    """최대 깊이 값."""
+
+
+@dataclass(frozen=True, slots=True)
+class GPURect:
+    """시저 영역 등에 사용하는 정수 픽셀 사각형을 정의합니다."""
+
+    x: int
+    """사각형 왼쪽 X 좌표."""
+
+    y: int
+    """사각형 위쪽 Y 좌표."""
+
+    width: int
+    """사각형 너비."""
+
+    height: int
+    """사각형 높이."""
+
+
+def _to_sdl_shader_format(formats: GPUShaderFormat) -> int:
+    result: int = 0
+    mapping: tuple[tuple[GPUShaderFormat, str], ...] = (
+        (GPUShaderFormat.PRIVATE, "GPU_SHADERFORMAT_PRIVATE"),
+        (GPUShaderFormat.SPIRV, "GPU_SHADERFORMAT_SPIRV"),
+        (GPUShaderFormat.DXBC, "GPU_SHADERFORMAT_DXBC"),
+        (GPUShaderFormat.DXIL, "GPU_SHADERFORMAT_DXIL"),
+        (GPUShaderFormat.MSL, "GPU_SHADERFORMAT_MSL"),
+        (GPUShaderFormat.METALLIB, "GPU_SHADERFORMAT_METALLIB"),
+    )
+    for flag, symbol in mapping:
+        if formats & flag:
+            result |= int(getattr(SDL, symbol))
+
+    return result
+
+
+def _from_sdl_shader_format(mask: int) -> GPUShaderFormat:
+    result: GPUShaderFormat = GPUShaderFormat.INVALID
+    mapping: tuple[tuple[str, GPUShaderFormat], ...] = (
+        ("GPU_SHADERFORMAT_PRIVATE", GPUShaderFormat.PRIVATE),
+        ("GPU_SHADERFORMAT_SPIRV", GPUShaderFormat.SPIRV),
+        ("GPU_SHADERFORMAT_DXBC", GPUShaderFormat.DXBC),
+        ("GPU_SHADERFORMAT_DXIL", GPUShaderFormat.DXIL),
+        ("GPU_SHADERFORMAT_MSL", GPUShaderFormat.MSL),
+        ("GPU_SHADERFORMAT_METALLIB", GPUShaderFormat.METALLIB),
+    )
+    for symbol, flag in mapping:
+        if mask & int(getattr(SDL, symbol)):
+            result |= flag
+
+    return result
+
+
+def _to_sdl_texture_format(texture_format: GPUTextureFormat) -> int:
+    mapping: dict[GPUTextureFormat, str] = {
+        GPUTextureFormat.INVALID: "GPU_TEXTUREFORMAT_INVALID",
+        GPUTextureFormat.R8G8B8A8_UNORM: "GPU_TEXTUREFORMAT_R8G8B8A8_UNORM",
+        GPUTextureFormat.B8G8R8A8_UNORM: "GPU_TEXTUREFORMAT_B8G8R8A8_UNORM",
+        GPUTextureFormat.R8G8B8A8_UNORM_SRGB: "GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB",
+        GPUTextureFormat.B8G8R8A8_UNORM_SRGB: "GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB",
+        GPUTextureFormat.D16_UNORM: "GPU_TEXTUREFORMAT_D16_UNORM",
+        GPUTextureFormat.D24_UNORM: "GPU_TEXTUREFORMAT_D24_UNORM",
+        GPUTextureFormat.D32_FLOAT: "GPU_TEXTUREFORMAT_D32_FLOAT",
+        GPUTextureFormat.D24_UNORM_S8_UINT: "GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT",
+        GPUTextureFormat.D32_FLOAT_S8_UINT: "GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT",
+    }
+    return int(getattr(SDL, mapping[texture_format]))
+
+
+def _from_sdl_texture_format(value: int) -> GPUTextureFormat:
+    mapping: tuple[tuple[str, GPUTextureFormat], ...] = (
+        ("GPU_TEXTUREFORMAT_INVALID", GPUTextureFormat.INVALID),
+        ("GPU_TEXTUREFORMAT_R8G8B8A8_UNORM", GPUTextureFormat.R8G8B8A8_UNORM),
+        ("GPU_TEXTUREFORMAT_B8G8R8A8_UNORM", GPUTextureFormat.B8G8R8A8_UNORM),
+        ("GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB", GPUTextureFormat.R8G8B8A8_UNORM_SRGB),
+        ("GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB", GPUTextureFormat.B8G8R8A8_UNORM_SRGB),
+        ("GPU_TEXTUREFORMAT_D16_UNORM", GPUTextureFormat.D16_UNORM),
+        ("GPU_TEXTUREFORMAT_D24_UNORM", GPUTextureFormat.D24_UNORM),
+        ("GPU_TEXTUREFORMAT_D32_FLOAT", GPUTextureFormat.D32_FLOAT),
+        ("GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT", GPUTextureFormat.D24_UNORM_S8_UINT),
+        ("GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT", GPUTextureFormat.D32_FLOAT_S8_UINT),
+    )
+    for symbol, texture_format in mapping:
+        if value == int(getattr(SDL, symbol)):
+            return texture_format
+
+    return GPUTextureFormat.INVALID
+
+
+def _to_sdl_primitive_topology(topology: GPUPrimitiveTopology) -> int:
+    mapping: dict[GPUPrimitiveTopology, str] = {
+        GPUPrimitiveTopology.TRIANGLE_LIST: "GPU_PRIMITIVETYPE_TRIANGLELIST",
+        GPUPrimitiveTopology.TRIANGLE_STRIP: "GPU_PRIMITIVETYPE_TRIANGLESTRIP",
+        GPUPrimitiveTopology.LINE_LIST: "GPU_PRIMITIVETYPE_LINELIST",
+        GPUPrimitiveTopology.LINE_STRIP: "GPU_PRIMITIVETYPE_LINESTRIP",
+        GPUPrimitiveTopology.POINT_LIST: "GPU_PRIMITIVETYPE_POINTLIST",
+    }
+    return int(getattr(SDL, mapping[topology]))
+
+
+def _to_sdl_fill_mode(mode: GPUFillMode) -> int:
+    return int(SDL.GPU_FILLMODE_FILL if mode is GPUFillMode.FILL else SDL.GPU_FILLMODE_LINE)
+
+
+def _to_sdl_cull_mode(mode: GPUCullMode) -> int:
+    mapping: dict[GPUCullMode, str] = {
+        GPUCullMode.NONE: "GPU_CULLMODE_NONE",
+        GPUCullMode.FRONT: "GPU_CULLMODE_FRONT",
+        GPUCullMode.BACK: "GPU_CULLMODE_BACK",
+    }
+    return int(getattr(SDL, mapping[mode]))
+
+
+def _to_sdl_front_face(front_face: GPUFrontFace) -> int:
+    if front_face is GPUFrontFace.CLOCKWISE:
+        return int(SDL.GPU_FRONTFACE_CLOCKWISE)
+
+    return int(SDL.GPU_FRONTFACE_COUNTER_CLOCKWISE)
+
+
+def _to_sdl_compare_op(op: GPUCompareOp) -> int:
+    mapping: dict[GPUCompareOp, str] = {
+        GPUCompareOp.INVALID: "GPU_COMPAREOP_INVALID",
+        GPUCompareOp.NEVER: "GPU_COMPAREOP_NEVER",
+        GPUCompareOp.LESS: "GPU_COMPAREOP_LESS",
+        GPUCompareOp.EQUAL: "GPU_COMPAREOP_EQUAL",
+        GPUCompareOp.LESS_OR_EQUAL: "GPU_COMPAREOP_LESS_OR_EQUAL",
+        GPUCompareOp.GREATER: "GPU_COMPAREOP_GREATER",
+        GPUCompareOp.NOT_EQUAL: "GPU_COMPAREOP_NOT_EQUAL",
+        GPUCompareOp.GREATER_OR_EQUAL: "GPU_COMPAREOP_GREATER_OR_EQUAL",
+        GPUCompareOp.ALWAYS: "GPU_COMPAREOP_ALWAYS",
+    }
+    return int(getattr(SDL, mapping[op]))
+
+
+def _to_sdl_blend_factor(factor: GPUBlendFactor) -> int:
+    mapping: dict[GPUBlendFactor, str] = {
+        GPUBlendFactor.ZERO: "GPU_BLENDFACTOR_ZERO",
+        GPUBlendFactor.ONE: "GPU_BLENDFACTOR_ONE",
+        GPUBlendFactor.SRC_COLOR: "GPU_BLENDFACTOR_SRC_COLOR",
+        GPUBlendFactor.ONE_MINUS_SRC_COLOR: "GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR",
+        GPUBlendFactor.DST_COLOR: "GPU_BLENDFACTOR_DST_COLOR",
+        GPUBlendFactor.ONE_MINUS_DST_COLOR: "GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR",
+        GPUBlendFactor.SRC_ALPHA: "GPU_BLENDFACTOR_SRC_ALPHA",
+        GPUBlendFactor.ONE_MINUS_SRC_ALPHA: "GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA",
+        GPUBlendFactor.DST_ALPHA: "GPU_BLENDFACTOR_DST_ALPHA",
+        GPUBlendFactor.ONE_MINUS_DST_ALPHA: "GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA",
+    }
+    return int(getattr(SDL, mapping[factor]))
+
+
+def _to_sdl_blend_op(op: GPUBlendOp) -> int:
+    mapping: dict[GPUBlendOp, str] = {
+        GPUBlendOp.ADD: "GPU_BLENDOP_ADD",
+        GPUBlendOp.SUBTRACT: "GPU_BLENDOP_SUBTRACT",
+        GPUBlendOp.REVERSE_SUBTRACT: "GPU_BLENDOP_REVERSE_SUBTRACT",
+        GPUBlendOp.MIN: "GPU_BLENDOP_MIN",
+        GPUBlendOp.MAX: "GPU_BLENDOP_MAX",
+    }
+    return int(getattr(SDL, mapping[op]))
+
+
+def _to_sdl_vertex_format(vertex_format: GPUVertexElementFormat) -> int:
+    mapping: dict[GPUVertexElementFormat, str] = {
+        GPUVertexElementFormat.FLOAT: "GPU_VERTEXELEMENTFORMAT_FLOAT",
+        GPUVertexElementFormat.FLOAT2: "GPU_VERTEXELEMENTFORMAT_FLOAT2",
+        GPUVertexElementFormat.FLOAT3: "GPU_VERTEXELEMENTFORMAT_FLOAT3",
+        GPUVertexElementFormat.FLOAT4: "GPU_VERTEXELEMENTFORMAT_FLOAT4",
+        GPUVertexElementFormat.UBYTE4_NORM: "GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM",
+    }
+    return int(getattr(SDL, mapping[vertex_format]))
+
+
+def _to_sdl_vertex_input_rate(rate: GPUVertexInputRate) -> int:
+    if rate is GPUVertexInputRate.INSTANCE:
+        return int(SDL.GPU_VERTEXINPUTRATE_INSTANCE)
+
+    return int(SDL.GPU_VERTEXINPUTRATE_VERTEX)
+
+
+def _to_sdl_index_element_size(element_size: GPUIndexElementSize) -> int:
+    if element_size is GPUIndexElementSize.UINT16:
+        return int(SDL.GPU_INDEXELEMENTSIZE_16BIT)
+
+    return int(SDL.GPU_INDEXELEMENTSIZE_32BIT)
+
+
+def _to_sdl_filter(filter_mode: GPUFilter) -> int:
+    return int(SDL.GPU_FILTER_LINEAR if filter_mode is GPUFilter.LINEAR else SDL.GPU_FILTER_NEAREST)
+
+
+def _to_sdl_mipmap_mode(mode: GPUSamplerMipmapMode) -> int:
+    if mode is GPUSamplerMipmapMode.LINEAR:
+        return int(SDL.GPU_SAMPLERMIPMAPMODE_LINEAR)
+
+    return int(SDL.GPU_SAMPLERMIPMAPMODE_NEAREST)
+
+
+def _to_sdl_address_mode(mode: GPUSamplerAddressMode) -> int:
+    mapping: dict[GPUSamplerAddressMode, str] = {
+        GPUSamplerAddressMode.REPEAT: "GPU_SAMPLERADDRESSMODE_REPEAT",
+        GPUSamplerAddressMode.MIRRORED_REPEAT: "GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT",
+        GPUSamplerAddressMode.CLAMP_TO_EDGE: "GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE",
+    }
+    return int(getattr(SDL, mapping[mode]))
+
+
+def _to_sdl_load_op(op: GPULoadOp) -> int:
+    mapping: dict[GPULoadOp, str] = {
+        GPULoadOp.LOAD: "GPU_LOADOP_LOAD",
+        GPULoadOp.CLEAR: "GPU_LOADOP_CLEAR",
+        GPULoadOp.DONT_CARE: "GPU_LOADOP_DONT_CARE",
+    }
+    return int(getattr(SDL, mapping[op]))
+
+
+def _to_sdl_store_op(op: GPUStoreOp) -> int:
+    mapping: dict[GPUStoreOp, str] = {
+        GPUStoreOp.STORE: "GPU_STOREOP_STORE",
+        GPUStoreOp.DONT_CARE: "GPU_STOREOP_DONT_CARE",
+        GPUStoreOp.RESOLVE: "GPU_STOREOP_RESOLVE",
+        GPUStoreOp.RESOLVE_AND_STORE: "GPU_STOREOP_RESOLVE_AND_STORE",
+    }
+    return int(getattr(SDL, mapping[op]))
