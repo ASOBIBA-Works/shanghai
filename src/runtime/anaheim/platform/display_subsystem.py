@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, override
 
 from .._dependencies import SDL
+from .._dependencies._sdl3_helpers import _get_sdl_error
 from ..core import EngineSubsystem, SystemStatus
-from .display import Display, _get_sdl_error
+from .display import Display
 from .display_events import DisplayCreateEvent, DisplayDestroyEvent, DisplayEvent
 from .display_options import DisplayOptions, DisplayShowMode
 
