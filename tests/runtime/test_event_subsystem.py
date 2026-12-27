@@ -113,7 +113,9 @@ def test_add_dispatch_and_remove_listener() -> None:
     received: list[int] = []
 
     first_id: ConnectionID = subsystem.add_listener(DisplayCreateEvent, lambda event: received.append(event.display_id))
-    second_id: ConnectionID = subsystem.add_listener(DisplayCreateEvent, lambda event: received.append(event.display_id))
+    second_id: ConnectionID = subsystem.add_listener(
+        DisplayCreateEvent, lambda event: received.append(event.display_id)
+    )
     assert second_id > first_id
 
     subsystem.dispatch_event(DisplayCreateEvent(display_id=7))
