@@ -14,8 +14,8 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, slots=True)
-class GPUComputePipelineCreateInfo:
-    """컴퓨트 파이프라인 생성 정보를 정의합니다."""
+class GPUComputePipelineOptions:
+    """컴퓨트 파이프라인 생성 옵션을 정의합니다."""
 
     code: bytes
     """컴파일된 컴퓨트 셰이더 바이트코드 또는 소스 바이트열."""
@@ -57,14 +57,12 @@ class GPUComputePipelineCreateInfo:
 class GPUComputePipeline(GPUResource):
     """생성된 SDL3 GPU 컴퓨트 파이프라인 상태 객체를 관리합니다."""
 
-    def __init__(self, device: GPUDevice, handle: SDL.GPUComputePipeline) -> None:
+    def __init__(self, handle: SDL.GPUComputePipeline) -> None:
         """생성된 네이티브 컴퓨트 파이프라인 핸들을 감싸 초기화합니다.
 
         Args:
-            device: 해당 파이프라인을 소유하는 GPU 장치
             handle: SDL3 GPU 컴퓨트 파이프라인 네이티브 핸들
         """
-        super().__init__(device)
         self._handle: SDL.GPUComputePipeline | None = handle
 
     @property
@@ -74,8 +72,11 @@ class GPUComputePipeline(GPUResource):
         return self._handle is not None
 
     @override
-    def close(self) -> None:
+    def release(self, device: GPUDevice) -> None:
         """네이티브 컴퓨트 파이프라인 핸들을 해제합니다.
+
+        Args:
+            device: 해당 파이프라인을 생성한 GPU 장치
 
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
@@ -85,10 +86,11 @@ class GPUComputePipeline(GPUResource):
         if handle is None:
             return
 
-        SDL.ReleaseGPUComputePipeline(self._device._require_open(), handle)
+        SDL.ReleaseGPUComputePipeline(device._native_handle, handle)
         self._handle = None
 
-    def _require_open(self) -> SDL.GPUComputePipeline:
+    @property
+    def _native_handle(self) -> SDL.GPUComputePipeline:
         if self._handle is None:
             raise RuntimeError("GPU 컴퓨트 파이프라인이 이미 해제되었습니다.")
 

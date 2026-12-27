@@ -23,10 +23,26 @@ class GPUShaderStage(Enum):
     FRAGMENT = auto()
     """프래그먼트 셰이더 단계를 의미합니다."""
 
+    @classmethod
+    def _from_sdl(cls, value: int) -> GPUShaderStage:
+        if value == int(SDL.GPU_SHADERSTAGE_VERTEX):
+            return cls.VERTEX
+
+        if value == int(SDL.GPU_SHADERSTAGE_FRAGMENT):
+            return cls.FRAGMENT
+
+        raise ValueError(f"지원하지 않는 SDL3 셰이더 단계 값입니다: {value}")
+
+    def _to_sdl(self) -> int:
+        if self is GPUShaderStage.FRAGMENT:
+            return int(SDL.GPU_SHADERSTAGE_FRAGMENT)
+
+        return int(SDL.GPU_SHADERSTAGE_VERTEX)
+
 
 @dataclass(frozen=True, slots=True)
-class GPUShaderCreateInfo:
-    """그래픽스 셰이더 생성 정보를 정의합니다."""
+class GPUShaderOptions:
+    """그래픽스 셰이더 생성 옵션을 정의합니다."""
 
     code: bytes
     """컴파일된 셰이더 바이트코드 또는 소스 바이트열."""
@@ -56,15 +72,13 @@ class GPUShaderCreateInfo:
 class GPUShader(GPUResource):
     """컴파일된 SDL3 GPU 셰이더 핸들의 수명을 관리합니다."""
 
-    def __init__(self, device: GPUDevice, handle: SDL.GPUShader, stage: GPUShaderStage) -> None:
+    def __init__(self, handle: SDL.GPUShader, stage: GPUShaderStage) -> None:
         """생성된 네이티브 셰이더 핸들을 감싸 초기화합니다.
 
         Args:
-            device: 해당 셰이더를 소유하는 GPU 장치
             handle: SDL3 GPU 셰이더 네이티브 핸들
             stage: 해당 셰이더의 파이프라인 실행 단계
         """
-        super().__init__(device)
         self._handle: SDL.GPUShader | None = handle
         self._stage: GPUShaderStage = stage
 
@@ -80,8 +94,11 @@ class GPUShader(GPUResource):
         return self._handle is not None
 
     @override
-    def close(self) -> None:
+    def release(self, device: GPUDevice) -> None:
         """네이티브 GPU 셰이더 핸들을 해제합니다.
+
+        Args:
+            device: 해당 셰이더를 생성한 GPU 장치
 
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
@@ -91,18 +108,12 @@ class GPUShader(GPUResource):
         if handle is None:
             return
 
-        SDL.ReleaseGPUShader(self._device._require_open(), handle)
+        SDL.ReleaseGPUShader(device._native_handle, handle)
         self._handle = None
 
-    def _require_open(self) -> SDL.GPUShader:
+    @property
+    def _native_handle(self) -> SDL.GPUShader:
         if self._handle is None:
             raise RuntimeError("GPU 셰이더가 이미 해제되었습니다.")
 
         return self._handle
-
-
-def _to_sdl_shader_stage(stage: GPUShaderStage) -> int:
-    if stage is GPUShaderStage.FRAGMENT:
-        return int(SDL.GPU_SHADERSTAGE_FRAGMENT)
-
-    return int(SDL.GPU_SHADERSTAGE_VERTEX)

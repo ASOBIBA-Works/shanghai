@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, slots=True)
-class GPUSamplerCreateInfo:
+class GPUSamplerOptions:
     """텍스처 샘플러 생성 옵션을 정의합니다."""
 
     min_filter: GPUFilter = GPUFilter.LINEAR
@@ -39,14 +39,12 @@ class GPUSamplerCreateInfo:
 class GPUSampler(GPUResource):
     """셰이더 텍스처 샘플링에 사용하는 GPU 샘플러 핸들을 관리합니다."""
 
-    def __init__(self, device: GPUDevice, handle: SDL.GPUSampler) -> None:
+    def __init__(self, handle: SDL.GPUSampler) -> None:
         """생성된 네이티브 샘플러 핸들을 감싸 초기화합니다.
 
         Args:
-            device: 해당 샘플러를 소유하는 GPU 장치
             handle: SDL3 GPU 샘플러 네이티브 핸들
         """
-        super().__init__(device)
         self._handle: SDL.GPUSampler | None = handle
 
     @property
@@ -56,8 +54,11 @@ class GPUSampler(GPUResource):
         return self._handle is not None
 
     @override
-    def close(self) -> None:
+    def release(self, device: GPUDevice) -> None:
         """네이티브 GPU 샘플러 핸들을 해제합니다.
+
+        Args:
+            device: 해당 샘플러를 생성한 GPU 장치
 
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
@@ -66,10 +67,11 @@ class GPUSampler(GPUResource):
         if handle is None:
             return
 
-        SDL.ReleaseGPUSampler(self._device._require_open(), handle)
+        SDL.ReleaseGPUSampler(device._native_handle, handle)
         self._handle = None
 
-    def _require_open(self) -> SDL.GPUSampler:
+    @property
+    def _native_handle(self) -> SDL.GPUSampler:
         if self._handle is None:
             raise RuntimeError("GPU 샘플러가 이미 해제되었습니다.")
 

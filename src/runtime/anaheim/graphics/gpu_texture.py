@@ -1,4 +1,4 @@
-"""SDL3 GPU 2차원 텍스처 리소스와 생성 옵션을 정의합니다."""
+"""SDL3 GPU 텍스처 리소스와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, override
 
 from .._dependencies import SDL
 from .gpu_resource import GPUResource
-from .gpu_types import GPUTextureFormat
+from .gpu_types import GPUTextureFormat, _enum_from_sdl, _enum_to_sdl
 
 if TYPE_CHECKING:
     from .gpu_device import GPUDevice
@@ -19,6 +19,34 @@ class GPUTextureType(Enum):
 
     TEXTURE_2D = auto()
     """2차원 텍스처를 의미합니다."""
+
+    TEXTURE_2D_ARRAY = auto()
+    """2차원 텍스처 배열을 의미합니다."""
+
+    TEXTURE_3D = auto()
+    """3차원 볼륨 텍스처를 의미합니다."""
+
+    CUBE = auto()
+    """6면 큐브맵 텍스처를 의미합니다."""
+
+    CUBE_ARRAY = auto()
+    """큐브맵 텍스처 배열을 의미합니다."""
+
+    @classmethod
+    def _from_sdl(cls, value: int) -> GPUTextureType:
+        return _enum_from_sdl(cls, _TEXTURE_TYPE_MAP, value, "텍스처 유형")
+
+    def _to_sdl(self) -> int:
+        return _enum_to_sdl(_TEXTURE_TYPE_MAP, self)
+
+
+_TEXTURE_TYPE_MAP: tuple[tuple[GPUTextureType, str], ...] = (
+    (GPUTextureType.TEXTURE_2D, "GPU_TEXTURETYPE_2D"),
+    (GPUTextureType.TEXTURE_2D_ARRAY, "GPU_TEXTURETYPE_2D_ARRAY"),
+    (GPUTextureType.TEXTURE_3D, "GPU_TEXTURETYPE_3D"),
+    (GPUTextureType.CUBE, "GPU_TEXTURETYPE_CUBE"),
+    (GPUTextureType.CUBE_ARRAY, "GPU_TEXTURETYPE_CUBE_ARRAY"),
+)
 
 
 class GPUTextureUsage(IntFlag):
@@ -42,10 +70,43 @@ class GPUTextureUsage(IntFlag):
     COMPUTE_STORAGE_WRITE = 1 << 5
     """컴퓨트 셰이더 읽기/쓰기 저장 텍스처 용도를 의미합니다."""
 
+    @classmethod
+    def _from_sdl(cls, mask: int) -> GPUTextureUsage:
+        result: GPUTextureUsage = cls(0)
+        mapping: tuple[tuple[str, GPUTextureUsage], ...] = (
+            ("GPU_TEXTUREUSAGE_SAMPLER", cls.SAMPLER),
+            ("GPU_TEXTUREUSAGE_COLOR_TARGET", cls.COLOR_TARGET),
+            ("GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET", cls.DEPTH_STENCIL_TARGET),
+            ("GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ", cls.GRAPHICS_STORAGE_READ),
+            ("GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ", cls.COMPUTE_STORAGE_READ),
+            ("GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE", cls.COMPUTE_STORAGE_WRITE),
+        )
+        for symbol, flag in mapping:
+            if mask & int(getattr(SDL, symbol)):
+                result |= flag
+
+        return result
+
+    def _to_sdl(self) -> int:
+        result: int = 0
+        mapping: tuple[tuple[GPUTextureUsage, str], ...] = (
+            (GPUTextureUsage.SAMPLER, "GPU_TEXTUREUSAGE_SAMPLER"),
+            (GPUTextureUsage.COLOR_TARGET, "GPU_TEXTUREUSAGE_COLOR_TARGET"),
+            (GPUTextureUsage.DEPTH_STENCIL_TARGET, "GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET"),
+            (GPUTextureUsage.GRAPHICS_STORAGE_READ, "GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ"),
+            (GPUTextureUsage.COMPUTE_STORAGE_READ, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ"),
+            (GPUTextureUsage.COMPUTE_STORAGE_WRITE, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE"),
+        )
+        for flag, symbol in mapping:
+            if self & flag:
+                result |= int(getattr(SDL, symbol))
+
+        return result
+
 
 @dataclass(frozen=True, slots=True)
-class GPUTexture2DCreateInfo:
-    """2차원 GPU 텍스처 생성 정보를 정의합니다."""
+class GPUTextureOptions:
+    """GPU 텍스처 생성 옵션을 정의합니다."""
 
     width: int
     """텍스처 픽셀 너비."""
@@ -59,83 +120,84 @@ class GPUTexture2DCreateInfo:
     usage: GPUTextureUsage
     """텍스처 사용 용도 플래그."""
 
+    texture_type: GPUTextureType = GPUTextureType.TEXTURE_2D
+    """텍스처 차원 유형."""
+
+    layer_count_or_depth: int = 1
+    """2D 배열·큐브맵은 레이어 수, 3D는 깊이 픽셀 수."""
+
     num_levels: int = 1
     """생성할 밉맵 레벨 수."""
 
-    layer_count: int = 1
-    """텍스처 배열 레이어 수."""
 
+class GPUTexture(GPUResource):
+    """GPU 장치에 생성된 텍스처의 수명과 메타데이터를 관리합니다."""
 
-class GPUTexture2D(GPUResource):
-    """GPU 장치에 생성된 2차원 텍스처의 수명과 크기 정보를 관리합니다."""
-
-    def __init__(
-        self,
-        device: GPUDevice,
-        handle: SDL.GPUTexture,
-        width: int,
-        height: int,
-        texture_format: GPUTextureFormat,
-        usage: GPUTextureUsage,
-        *,
-        num_levels: int = 1,
-        layer_count: int = 1,
-    ) -> None:
-        """생성된 2차원 네이티브 텍스처 핸들을 감싸 초기화합니다.
+    def __init__(self, handle: SDL.GPUTexture, options: GPUTextureOptions) -> None:
+        """생성된 네이티브 텍스처 핸들을 감싸 초기화합니다.
 
         Args:
-            device: 해당 텍스처를 소유하는 GPU 장치
             handle: SDL3 GPU 텍스처 네이티브 핸들
-            width: 텍스처의 픽셀 너비
-            height: 텍스처의 픽셀 높이
-            texture_format: 텍스처의 픽셀 형식
-            usage: 텍스처에 허용된 사용 용도 플래그
-            num_levels: 생성된 밉맵 레벨 수
-            layer_count: 텍스처 배열의 레이어 수
+            options: 유형·크기·픽셀 형식·용도·밉맵·레이어/깊이 옵션
         """
-        super().__init__(device)
         self._handle: SDL.GPUTexture | None = handle
-        self._width: int = width
-        self._height: int = height
-        self._format: GPUTextureFormat = texture_format
-        self._usage: GPUTextureUsage = usage
-        self._num_levels: int = num_levels
-        self._layer_count: int = layer_count
+        self._options: GPUTextureOptions = options
 
     @property
     def width(self) -> int:
         """텍스처의 픽셀 너비를 반환합니다."""
-        return self._width
+        return self._options.width
 
     @property
     def height(self) -> int:
         """텍스처의 픽셀 높이를 반환합니다."""
-        return self._height
+        return self._options.height
 
     @property
     def size(self) -> tuple[int, int]:
         """텍스처의 (너비, 높이) 픽셀 크기를 반환합니다."""
-        return self._width, self._height
+        return self._options.width, self._options.height
 
     @property
     def texture_format(self) -> GPUTextureFormat:
         """텍스처의 픽셀 형식을 반환합니다."""
-        return self._format
+        return self._options.texture_format
 
     @property
     def usage(self) -> GPUTextureUsage:
         """텍스처에 지정된 사용 용도 플래그를 반환합니다."""
-        return self._usage
+        return self._options.usage
+
+    @property
+    def texture_type(self) -> GPUTextureType:
+        """텍스처의 차원 유형을 반환합니다."""
+        return self._options.texture_type
+
+    @property
+    def layer_count_or_depth(self) -> int:
+        """텍스처의 레이어 수 또는 깊이 픽셀 수를 반환합니다."""
+        return self._options.layer_count_or_depth
+
+    @property
+    def depth(self) -> int:
+        """3차원 텍스처의 깊이 픽셀 수를 반환하며 그 외 유형은 1을 반환합니다."""
+        if self._options.texture_type is GPUTextureType.TEXTURE_3D:
+            return self._options.layer_count_or_depth
+
+        return 1
 
     @property
     def num_levels(self) -> int:
         """텍스처의 밉맵 레벨 수를 반환합니다."""
-        return self._num_levels
+        return self._options.num_levels
 
     @property
     def layer_count(self) -> int:
-        """텍스처의 레이어 수를 반환합니다."""
-        return self._layer_count
+        """텍스처의 배열 레이어 수를 반환하며 3차원 텍스처는 1을 반환합니다."""
+        if self._options.texture_type is GPUTextureType.TEXTURE_3D:
+            return 1
+
+        return self._options.layer_count_or_depth
 
     @property
     @override
@@ -144,8 +206,11 @@ class GPUTexture2D(GPUResource):
         return self._handle is not None
 
     @override
-    def close(self) -> None:
+    def release(self, device: GPUDevice) -> None:
         """네이티브 GPU 텍스처 핸들을 해제합니다.
+
+        Args:
+            device: 해당 텍스처를 생성한 GPU 장치
 
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
@@ -155,32 +220,12 @@ class GPUTexture2D(GPUResource):
         if handle is None:
             return
 
-        SDL.ReleaseGPUTexture(self._device._require_open(), handle)
+        SDL.ReleaseGPUTexture(device._native_handle, handle)
         self._handle = None
 
-    def _require_open(self) -> SDL.GPUTexture:
+    @property
+    def _native_handle(self) -> SDL.GPUTexture:
         if self._handle is None:
             raise RuntimeError("GPU 텍스처가 이미 해제되었습니다.")
 
         return self._handle
-
-
-def _to_sdl_texture_type(texture_type: GPUTextureType) -> int:
-    return int(SDL.GPU_TEXTURETYPE_2D)
-
-
-def _to_sdl_texture_usage(usage: GPUTextureUsage) -> int:
-    result: int = 0
-    mapping: tuple[tuple[GPUTextureUsage, str], ...] = (
-        (GPUTextureUsage.SAMPLER, "GPU_TEXTUREUSAGE_SAMPLER"),
-        (GPUTextureUsage.COLOR_TARGET, "GPU_TEXTUREUSAGE_COLOR_TARGET"),
-        (GPUTextureUsage.DEPTH_STENCIL_TARGET, "GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET"),
-        (GPUTextureUsage.GRAPHICS_STORAGE_READ, "GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ"),
-        (GPUTextureUsage.COMPUTE_STORAGE_READ, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ"),
-        (GPUTextureUsage.COMPUTE_STORAGE_WRITE, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE"),
-    )
-    for flag, symbol in mapping:
-        if usage & flag:
-            result |= int(getattr(SDL, symbol))
-
-    return result

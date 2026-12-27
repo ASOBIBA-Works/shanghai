@@ -143,8 +143,8 @@ class GPUDepthStencilState:
 
 
 @dataclass(frozen=True, slots=True)
-class GPUGraphicsPipelineCreateInfo:
-    """그래픽스 파이프라인 생성에 필요한 모든 상태를 정의합니다."""
+class GPUGraphicsPipelineOptions:
+    """그래픽스 파이프라인 생성에 필요한 모든 상태 옵션을 정의합니다."""
 
     vertex_shader: GPUShader
     """정점 셰이더."""
@@ -177,14 +177,12 @@ class GPUGraphicsPipelineCreateInfo:
 class GPUGraphicsPipeline(GPUResource):
     """생성된 SDL3 GPU 그래픽스 파이프라인 상태 객체를 관리합니다."""
 
-    def __init__(self, device: GPUDevice, handle: SDL.GPUGraphicsPipeline) -> None:
+    def __init__(self, handle: SDL.GPUGraphicsPipeline) -> None:
         """생성된 네이티브 그래픽스 파이프라인 핸들을 감싸 초기화합니다.
 
         Args:
-            device: 해당 파이프라인을 소유하는 GPU 장치
             handle: SDL3 GPU 그래픽스 파이프라인 네이티브 핸들
         """
-        super().__init__(device)
         self._handle: SDL.GPUGraphicsPipeline | None = handle
 
     @property
@@ -194,8 +192,11 @@ class GPUGraphicsPipeline(GPUResource):
         return self._handle is not None
 
     @override
-    def close(self) -> None:
+    def release(self, device: GPUDevice) -> None:
         """네이티브 그래픽스 파이프라인 핸들을 해제합니다.
+
+        Args:
+            device: 해당 파이프라인을 생성한 GPU 장치
 
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
@@ -205,10 +206,11 @@ class GPUGraphicsPipeline(GPUResource):
         if handle is None:
             return
 
-        SDL.ReleaseGPUGraphicsPipeline(self._device._require_open(), handle)
+        SDL.ReleaseGPUGraphicsPipeline(device._native_handle, handle)
         self._handle = None
 
-    def _require_open(self) -> SDL.GPUGraphicsPipeline:
+    @property
+    def _native_handle(self) -> SDL.GPUGraphicsPipeline:
         if self._handle is None:
             raise RuntimeError("GPU 그래픽스 파이프라인이 이미 해제되었습니다.")
 

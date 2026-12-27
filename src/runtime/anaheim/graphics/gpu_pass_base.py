@@ -1,39 +1,32 @@
-"""GPU 패스의 공통 기록 상태와 수명 계약을 정의합니다."""
+"""GPU 패스의 공통 핸들과 종료 상태 계약을 정의합니다."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from .gpu_command_buffer import GPUCommandBuffer
 
 
-class GPUPassBase(ABC):
-    """명령 버퍼가 시작하고 종료하는 GPU 패스의 공통 상태를 제공합니다."""
+class GPUPassBase[THandle](ABC):
+    """명령 버퍼가 시작하고 종료하는 GPU 패스의 공통 핸들과 상태를 제공합니다."""
 
-    def __init__(self, command_buffer: GPUCommandBuffer) -> None:
-        """패스 명령을 기록할 명령 버퍼를 연결합니다.
+    def __init__(self, handle: THandle) -> None:
+        """활성 네이티브 패스 핸들을 감싸 초기화합니다.
 
         Args:
-            command_buffer: 해당 패스가 속한 GPU 명령 버퍼
+            handle: SDL3 GPU 패스 네이티브 핸들
         """
-        self._command_buffer: GPUCommandBuffer = command_buffer
-        self._is_ended: bool = False
-
-    @property
-    def command_buffer(self) -> GPUCommandBuffer:
-        """해당 패스 명령을 기록하는 명령 버퍼를 반환합니다."""
-        return self._command_buffer
+        self._handle: THandle | None = handle
 
     @property
     def is_ended(self) -> bool:
         """해당 패스가 종료되었는지 반환합니다."""
-        return self._is_ended
+        return self._handle is None
 
-    def _validate_recording(self) -> None:
-        if self._is_ended:
+    @property
+    def _native_handle(self) -> THandle:
+        if self._handle is None:
             raise RuntimeError("이미 종료된 GPU 패스에는 명령을 기록할 수 없습니다.")
+
+        return self._handle
 
     @abstractmethod
     def _end(self) -> None:

@@ -27,18 +27,18 @@ class GPUStorageBufferReadWriteBinding:
     """기존 리소스가 사용 중일 때 새 내부 버퍼로 순환할지 여부."""
 
 
-class GPUComputePass(GPUPassBase):
+class GPUComputePass(GPUPassBase[SDL.GPUComputePass]):
     """컴퓨트 파이프라인, 저장 버퍼, 유니폼을 바인딩하고 디스패치를 기록합니다."""
 
-    def __init__(self, command_buffer: GPUCommandBuffer, handle: SDL.GPUComputePass) -> None:
-        """활성 네이티브 컴퓨트 패스 핸들을 감싸 초기화합니다.
+    def __init__(self, handle: SDL.GPUComputePass, command_buffer: GPUCommandBuffer) -> None:
+        """활성 네이티브 컴퓨트 패스 핸들과 소속 명령 버퍼를 감싸 초기화합니다.
 
         Args:
-            command_buffer: 해당 패스가 속한 GPU 명령 버퍼
             handle: SDL3 GPU 컴퓨트 패스 네이티브 핸들
+            command_buffer: 해당 패스를 시작한 명령 버퍼
         """
-        super().__init__(command_buffer)
-        self._handle: SDL.GPUComputePass | None = handle
+        super().__init__(handle)
+        self._command_buffer: GPUCommandBuffer | None = command_buffer
         self._has_pipeline: bool = False
 
     def bind_pipeline(self, pipeline: GPUComputePipeline) -> None:
@@ -50,8 +50,8 @@ class GPUComputePass(GPUPassBase):
         Raises:
             RuntimeError: 패스가 이미 종료되었거나 파이프라인이 해제된 경우
         """
-        handle: SDL.GPUComputePass = self._require_open()
-        SDL.BindGPUComputePipeline(handle, pipeline._require_open())
+        handle: SDL.GPUComputePass = self._native_handle
+        SDL.BindGPUComputePipeline(handle, pipeline._native_handle)
         self._has_pipeline = True
 
     def bind_storage_buffers(self, first_slot: int, buffers: Sequence[GPUBuffer]) -> None:
@@ -64,27 +64,30 @@ class GPUComputePass(GPUPassBase):
         Raises:
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        handle: SDL.GPUComputePass = self._require_open()
+        handle: SDL.GPUComputePass = self._native_handle
+        if first_slot < 0:
+            raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
+
         if not buffers:
             return
 
-        native_buffers: list[SDL.GPUBuffer] = [buffer._require_open() for buffer in buffers]
+        native_buffers: list[SDL.GPUBuffer] = [buffer._native_handle for buffer in buffers]
         native_array: object = (SDL.GPUBuffer * len(native_buffers))(*native_buffers)
         SDL.BindGPUComputeStorageBuffers(handle, first_slot, native_array, len(native_buffers))
 
     def push_uniform_data(self, slot: int, data: bytes) -> None:
-        """현재 명령 버퍼의 컴퓨트 셰이더 유니폼 슬롯에 바이트 데이터를 전달합니다.
+        """컴퓨트 셰이더 유니폼 슬롯에 바이트 데이터를 전달합니다.
 
         Args:
             slot: 컴퓨트 셰이더의 유니폼 버퍼 슬롯 번호
             data: 전달할 직렬화 바이트 데이터
 
         Raises:
-            ValueError: 데이터가 비어 있는 경우
+            ValueError: 슬롯 번호가 음수이거나 데이터가 비어 있는 경우
             RuntimeError: 패스 또는 명령 버퍼가 이미 종료된 경우
         """
-        self._require_open()
-        self._command_buffer.push_compute_uniform_data(slot, data)
+        command_buffer: GPUCommandBuffer = self._require_command_buffer()
+        command_buffer._push_compute_uniform_data(slot, data)
 
     def dispatch(self, groups_x: int, groups_y: int = 1, groups_z: int = 1) -> None:
         """지정한 그룹 수로 컴퓨트 셰이더를 디스패치합니다.
@@ -98,7 +101,7 @@ class GPUComputePass(GPUPassBase):
             RuntimeError: 패스가 종료되었거나 파이프라인이 바인딩되지 않은 경우
             ValueError: 워크그룹 수 중 하나라도 양수가 아닌 경우
         """
-        handle: SDL.GPUComputePass = self._require_open()
+        handle: SDL.GPUComputePass = self._native_handle
         if not self._has_pipeline:
             raise RuntimeError("디스패치 전에 컴퓨트 파이프라인을 바인딩해야 합니다.")
 
@@ -109,14 +112,13 @@ class GPUComputePass(GPUPassBase):
 
     @override
     def _end(self) -> None:
-        handle: SDL.GPUComputePass = self._require_open()
+        handle: SDL.GPUComputePass = self._native_handle
         self._handle = None
-        self._is_ended = True
+        self._command_buffer = None
         SDL.EndGPUComputePass(handle)
 
-    def _require_open(self) -> SDL.GPUComputePass:
-        self._validate_recording()
-        if self._handle is None:
+    def _require_command_buffer(self) -> GPUCommandBuffer:
+        if self._handle is None or self._command_buffer is None:
             raise RuntimeError("컴퓨트 패스가 이미 종료되었습니다.")
 
-        return self._handle
+        return self._command_buffer
