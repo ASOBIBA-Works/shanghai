@@ -203,6 +203,10 @@ _SDL_NAMES: frozenset[str] = frozenset(
         "GPU_TEXTUREFORMAT_R8G8B8A8_UNORM",
         "GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB",
         "GPU_TEXTURETYPE_2D",
+        "GPU_TEXTURETYPE_2D_ARRAY",
+        "GPU_TEXTURETYPE_3D",
+        "GPU_TEXTURETYPE_CUBE",
+        "GPU_TEXTURETYPE_CUBE_ARRAY",
         "GPU_TEXTUREUSAGE_COLOR_TARGET",
         "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ",
         "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE",
@@ -318,9 +322,9 @@ def _load() -> ModuleType:
 def __getattr__(name: str) -> object:
     value: object
     if name == "CreateEvent":
-        value = getattr(_load(), "SDL_Event")
+        value = _load().SDL_Event
     elif name == "GPUTexturePointer":
-        value = POINTER(getattr(_load(), "SDL_GPUTexture"))
+        value = POINTER(_load().SDL_GPUTexture)
     elif name in _SDL_NAMES:
         value = getattr(_load(), f"SDL_{name}")
     else:
