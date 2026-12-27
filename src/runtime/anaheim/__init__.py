@@ -3,8 +3,10 @@
 from .core import (
     App,
     AppSubsystem,
+    ConnectionID,
     Engine,
     EngineSubsystem,
+    Signal,
     Subsystem,
     System,
     SystemContext,
@@ -28,6 +30,7 @@ from .runtime import do_something
 __all__ = [
     "App",
     "AppSubsystem",
+    "ConnectionID",
     "Display",
     "DisplayCloseEvent",
     "DisplayCreateEvent",
@@ -41,6 +44,7 @@ __all__ = [
     "DisplaySubsystem",
     "Engine",
     "EngineSubsystem",
+    "Signal",
     "Subsystem",
     "System",
     "SystemContext",
