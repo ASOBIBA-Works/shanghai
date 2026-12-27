@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, override
 from .._dependencies import SDL
 from ..core import EngineSubsystem, SystemStatus
 from .display import Display, _get_sdl_error
+from .display_events import DisplayCreateEvent, DisplayDestroyEvent, DisplayEvent
 from .display_options import DisplayOptions, DisplayShowMode
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ class DisplaySubsystem(EngineSubsystem):
     def __init__(self) -> None:
         super().__init__(10)
         self._windows: dict[int, Display] = {}
+        self._context: SystemContext | None = None
 
     @override
     def on_startup(self, context: SystemContext) -> SystemStatus:
@@ -38,6 +40,7 @@ class DisplaySubsystem(EngineSubsystem):
         if not SDL.InitSubSystem(SDL.INIT_VIDEO):
             raise RuntimeError(f"SDL 비디오 초기화에 실패했습니다. {_get_sdl_error()}")
 
+        self._context = context
         return SystemStatus.CONTINUE
 
     @override
@@ -68,9 +71,12 @@ class DisplaySubsystem(EngineSubsystem):
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
         """
-        for display_id in tuple(self._windows):
-            self.destroy_display(display_id)
-        SDL.QuitSubSystem(SDL.INIT_VIDEO)
+        try:
+            for display_id in tuple(self._windows):
+                self.destroy_display(display_id)
+            SDL.QuitSubSystem(SDL.INIT_VIDEO)
+        finally:
+            self._context = None
 
     def create_display(self, options: DisplayOptions = _DEFAULT_DISPLAY_OPTIONS) -> Display:
         """지정한 옵션으로 창을 생성하고 등록합니다.
@@ -133,6 +139,7 @@ class DisplaySubsystem(EngineSubsystem):
             raise
 
         self._windows[display_id] = window
+        self._push_event(DisplayCreateEvent(display_id=display_id))
         return window
 
     @property
@@ -204,4 +211,16 @@ class DisplaySubsystem(EngineSubsystem):
         finally:
             del self._windows[display_id]
 
+        self._push_event(DisplayDestroyEvent(display_id=display_id))
         return True
+
+    def _push_event(self, event: DisplayEvent) -> None:
+        if self._context is None:
+            return
+
+        # display_subsystem과 event_subsystem 간 순환 임포트를 피하기 위해 지연 임포트합니다.
+        from .event_subsystem import EventSubsystem
+
+        event_subsystem: EventSubsystem | None = self._context.engine.get_subsystem(EventSubsystem)
+        if event_subsystem is not None:
+            event_subsystem.push_event(event)
