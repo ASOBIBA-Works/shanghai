@@ -40,3 +40,10 @@ pythonVersion = "3.12"
 include = ["src"]
 extraPaths = ["src/runtime", "src"]
 typeCheckingMode = "standard"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
