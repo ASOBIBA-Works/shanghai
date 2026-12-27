@@ -41,7 +41,7 @@ print(anaheim.do_something())
 
 | 라이브러리 | 사용 목적 |
 | :--- | :--- |
-| (없음) | (없음) |
+| [PySDL3](https://pypi.org/project/PySDL3/) | SDL3 기반의 다중 플랫폼 창 및 입력 |
 
 ## 모듈 경계
 
