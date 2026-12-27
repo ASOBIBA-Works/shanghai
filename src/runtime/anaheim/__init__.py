@@ -26,7 +26,6 @@ from .platform import (
     DisplaySubsystem,
     Event,
     EventSubsystem,
-    ListenerId,
 )
 from .runtime import do_something
 
@@ -49,7 +48,6 @@ __all__ = [
     "EngineSubsystem",
     "Event",
     "EventSubsystem",
-    "ListenerId",
     "Signal",
     "Subsystem",
     "System",
