@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from anaheim.core import App, Engine, SystemContext, SystemStatus
+from anaheim.core import App, ConnectionID, Engine, SystemContext, SystemStatus
 from anaheim.platform import (
     Display,
     DisplayCloseEvent,
@@ -20,7 +20,6 @@ from anaheim.platform import (
     DisplayShowMode,
     DisplaySubsystem,
     EventSubsystem,
-    ListenerId,
 )
 from anaheim.platform import event_subsystem as event_subsystem_module
 
@@ -113,8 +112,8 @@ def test_add_dispatch_and_remove_listener() -> None:
     subsystem: EventSubsystem = EventSubsystem()
     received: list[int] = []
 
-    first_id: ListenerId = subsystem.add_listener(DisplayCreateEvent, lambda event: received.append(event.display_id))
-    second_id: ListenerId = subsystem.add_listener(DisplayCreateEvent, lambda event: received.append(event.display_id))
+    first_id: ConnectionID = subsystem.add_listener(DisplayCreateEvent, lambda event: received.append(event.display_id))
+    second_id: ConnectionID = subsystem.add_listener(DisplayCreateEvent, lambda event: received.append(event.display_id))
     assert second_id > first_id
 
     subsystem.dispatch_event(DisplayCreateEvent(display_id=7))
@@ -130,7 +129,7 @@ def test_broadcast_is_safe_during_mutation() -> None:
     """전달 도중 리스너 추가·해제·자기 해제가 발생해도 안전하게 순회하는지 검증합니다."""
     subsystem: EventSubsystem = EventSubsystem()
     log: list[str] = []
-    listener_ids: dict[str, ListenerId] = {}
+    listener_ids: dict[str, ConnectionID] = {}
 
     def first_listener(event: DisplayCreateEvent) -> None:
         log.append(f"first:{event.display_id}")
