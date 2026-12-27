@@ -30,11 +30,21 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Sync dev dependencies
+        run: |
+          python -m pip install --upgrade pip uv
+          uv sync --frozen --dev
+
       - name: Run ruff lint checks
         run: |
-          if [ -z "$(find src -type f \( -name '*.py' -o -name '*.pyi' \) -print -quit 2>/dev/null)" ]; then
+          if [ -z "$(find src tests -type f \( -name '*.py' -o -name '*.pyi' \) -print -quit 2>/dev/null)" ]; then
             echo "No Python files found to analyze."
             exit 0
           fi
-          pipx run ruff --version
-          pipx run ruff check src
+          uv run --no-sync ruff --version
+          uv run --no-sync ruff check src tests
