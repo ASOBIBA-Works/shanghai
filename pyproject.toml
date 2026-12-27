@@ -37,9 +37,16 @@ known-first-party = ["anaheim", "editor"]
 
 [tool.pyright]
 pythonVersion = "3.12"
-include = ["src"]
+include = ["src", "tests"]
 extraPaths = ["src/runtime", "src"]
+venvPath = "."
+venv = ".venv"
 typeCheckingMode = "standard"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src/runtime", "src"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
 
 [dependency-groups]
 dev = [
