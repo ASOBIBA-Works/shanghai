@@ -42,9 +42,7 @@ class App(System[AppSubsystem]):
         if isinstance(subsystem, subsystem_type):
             return subsystem
 
-        raise TypeError(
-            f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다."
-        )
+        raise TypeError(f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다.")
 
     @override
     def get_subsystem[TEntry: AppSubsystem](self, subsystem_type: type[TEntry]) -> TEntry | None:

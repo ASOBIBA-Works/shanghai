@@ -36,9 +36,7 @@ class Engine(System[EngineSubsystem]):
         if isinstance(subsystem, subsystem_type):
             return subsystem
 
-        raise TypeError(
-            f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다."
-        )
+        raise TypeError(f"등록된 {type(subsystem).__name__}이 {subsystem_type.__name__} 타입이 아닙니다.")
 
     @override
     def get_subsystem[TEntry: EngineSubsystem](self, subsystem_type: type[TEntry]) -> TEntry | None:
@@ -102,9 +100,7 @@ class Engine(System[EngineSubsystem]):
             RuntimeError: 콜백 처리 중이거나 엔진이 실행 중이 아니거나 컨텍스트 엔진이 다른 경우
         """
         if self.is_dispatching:
-            raise RuntimeError(
-                "서브시스템 콜백을 처리하는 동안에는 실행 단계를 처리할 수 없습니다."
-            )
+            raise RuntimeError("서브시스템 콜백을 처리하는 동안에는 실행 단계를 처리할 수 없습니다.")
 
         if not self.is_running:
             raise RuntimeError("엔진 프레임을 실행하기 전에 엔진을 시작해야 합니다.")
@@ -118,9 +114,7 @@ class Engine(System[EngineSubsystem]):
         if status is not SystemStatus.CONTINUE:
             return status
 
-        status = self._dispatch(
-            context, EngineSubsystem, lambda subsystem, ctx: subsystem.on_tick(ctx)
-        )
+        status = self._dispatch(context, EngineSubsystem, lambda subsystem, ctx: subsystem.on_tick(ctx))
         if status is not SystemStatus.CONTINUE:
             return status
 
@@ -128,6 +122,4 @@ class Engine(System[EngineSubsystem]):
         if status is not SystemStatus.CONTINUE:
             return status
 
-        return self._dispatch(
-            context, EngineSubsystem, lambda subsystem, ctx: subsystem.on_post_tick(ctx)
-        )
+        return self._dispatch(context, EngineSubsystem, lambda subsystem, ctx: subsystem.on_post_tick(ctx))
