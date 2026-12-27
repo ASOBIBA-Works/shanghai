@@ -6,6 +6,7 @@ from .app import App
 from .app_subsystem import AppSubsystem
 from .engine import Engine
 from .engine_subsystem import EngineSubsystem
+from .signal import ConnectionID, Signal
 from .subsystem import Subsystem
 from .system import System
 from .system_context import SystemContext
@@ -14,8 +15,10 @@ from .system_status import SystemStatus
 __all__ = [
     "App",
     "AppSubsystem",
+    "ConnectionID",
     "Engine",
     "EngineSubsystem",
+    "Signal",
     "Subsystem",
     "System",
     "SystemContext",
