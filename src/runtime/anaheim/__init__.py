@@ -24,6 +24,9 @@ from .platform import (
     DisplayResizeEvent,
     DisplayShowMode,
     DisplaySubsystem,
+    Event,
+    EventSubsystem,
+    ListenerId,
 )
 from .runtime import do_something
 
@@ -44,6 +47,9 @@ __all__ = [
     "DisplaySubsystem",
     "Engine",
     "EngineSubsystem",
+    "Event",
+    "EventSubsystem",
+    "ListenerId",
     "Signal",
     "Subsystem",
     "System",
