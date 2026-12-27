@@ -4,7 +4,7 @@
     {
       "label": "Ruff: 포맷 검사",
       "type": "shell",
-      "command": "uvx ruff format --check src",
+      "command": "uv run ruff format --check src tests",
       "group": "test",
       "problemMatcher": [],
       "presentation": {
@@ -15,7 +15,7 @@
     {
       "label": "Ruff: 포맷 적용",
       "type": "shell",
-      "command": "uvx ruff format src",
+      "command": "uv run ruff format src tests",
       "problemMatcher": [],
       "presentation": {
         "reveal": "always",
@@ -25,7 +25,7 @@
     {
       "label": "Ruff: 린트 검사",
       "type": "shell",
-      "command": "uvx ruff check src",
+      "command": "uv run ruff check src tests",
       "group": "test",
       "problemMatcher": [],
       "presentation": {
@@ -36,7 +36,18 @@
     {
       "label": "Pyright: 타입 검사",
       "type": "shell",
-      "command": "uvx pyright",
+      "command": "uv run pyright",
+      "group": "test",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Pytest: 테스트 실행",
+      "type": "shell",
+      "command": "uv run pytest",
       "group": "test",
       "problemMatcher": [],
       "presentation": {
