@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from functools import cache
+from typing import TYPE_CHECKING, ClassVar, override
+
+import wgpu
+from wgpu.backends.wgpu_native.extras import set_instance_extras
 
 from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
 from ..platform import Display, DisplayCloseEvent, DisplayCreateEvent, DisplaySubsystem, EventSubsystem
@@ -18,11 +22,15 @@ if TYPE_CHECKING:
     from .gpu_swap_chain import GPUSwapChain
     from .gpu_target import GPUTarget
 
-_DEFAULT_DEVICE_OPTIONS: GPUDeviceOptions = GPUDeviceOptions()
-
 
 class RenderSubsystem(EngineSubsystem):
     """GPU 장치 수명, 창별 스왑 체인 관리 및 프레임 렌더링 명령 기록을 제공합니다."""
+
+    _ADAPTER_PRIORITIES: ClassVar[dict[str, int]] = {"DiscreteGPU": 0, "IntegratedGPU": 1, "CPU": 3}
+    """어댑터 유형별 선택 순위, 낮을수록 우선하며 CPU는 WARP 같은 소프트웨어 렌더러."""
+
+    _UNKNOWN_ADAPTER_PRIORITY: ClassVar[int] = 2
+    """유형을 알 수 없는 어댑터의 선택 순위."""
 
     def __init__(self) -> None:
         """빈 장치·스왑 체인 상태로 렌더 서브시스템을 초기화합니다."""
@@ -51,7 +59,7 @@ class RenderSubsystem(EngineSubsystem):
 
     @property
     def device(self) -> GPUDevice | None:
-        """소유 중인 GPU 장치를 반환하며 생성 전·종료 후에는 None을 반환합니다."""
+        """소유 중인 GPU 장치를 반환하며 시작 전·종료 후에는 None을 반환합니다."""
         return self._device
 
     @property
@@ -79,47 +87,29 @@ class RenderSubsystem(EngineSubsystem):
         """현재 렌더링 콜백이 사용하는 스왑 체인 깊이 타깃을 반환합니다."""
         return self._active_depth_target
 
-    def create_device(self, options: GPUDeviceOptions = _DEFAULT_DEVICE_OPTIONS) -> GPUDevice:
-        """지정한 옵션으로 GPU 장치를 생성하고 이미 등록된 창들을 연결합니다.
-
-        Args:
-            options: GPU 장치 생성 옵션
-
-        Returns:
-            생성되어 해당 서브시스템이 소유하는 GPU 장치
-
-        Raises:
-            RuntimeError: GPU 장치가 이미 생성되었거나 생성에 실패한 경우
-        """
-        if self._device is not None:
-            raise RuntimeError("GPU 장치가 이미 생성되었습니다.")
-
-        device: GPUDevice = GPUDevice.create(options)
-        self._device = device
-        try:
-            self._attach_existing_displays()
-        except BaseException:
-            self._release_swap_chains_and_device(device)
-            raise
-
-        return device
-
     @override
     def on_startup(self, context: SystemContext) -> SystemStatus:
-        """엔진이 해당 서브시스템을 초기화할 때 창 이벤트 구독을 준비합니다.
+        """엔진이 해당 서브시스템을 초기화할 때 GPU 장치를 생성하고 창 이벤트를 구독합니다.
 
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
 
         Returns:
             초기화 성공 시 CONTINUE
+
+        Raises:
+            RuntimeError: GPU 장치 생성 또는 기존 창 연결에 실패한 경우
         """
         self._context = context
+        options: GPUDeviceOptions = GPUDeviceOptions()
+        self._device = self._create_device(options)
+
         event_subsystem: EventSubsystem | None = context.engine.get_subsystem(EventSubsystem)
         if event_subsystem is not None:
             self._display_create_connection = event_subsystem.add_listener(DisplayCreateEvent, self._on_display_create)
             self._display_close_connection = event_subsystem.add_listener(DisplayCloseEvent, self._on_display_close)
 
+        self._attach_existing_displays()
         return SystemStatus.CONTINUE
 
     @override
@@ -370,3 +360,35 @@ class RenderSubsystem(EngineSubsystem):
         self._active_render_pass = None
         self._active_color_target = None
         self._active_depth_target = None
+
+    def _create_device(self, options: GPUDeviceOptions) -> GPUDevice:
+        try:
+            if options.debug_mode:
+                self._enable_debug()
+
+            adapter: wgpu.GPUAdapter = self._select_adapter(options.driver_name)
+            return GPUDevice(adapter.request_device_sync())
+        except RuntimeError as error:
+            raise RuntimeError(f"GPU 장치 생성에 실패했습니다. {error}") from error
+
+    def _select_adapter(self, backend_name: str | None) -> wgpu.GPUAdapter:
+        adapters: list[wgpu.GPUAdapter] = wgpu.gpu.enumerate_adapters_sync()
+        candidates: list[wgpu.GPUAdapter] = [
+            adapter for adapter in adapters if backend_name is None or adapter.info["backend_type"] == backend_name
+        ]
+        if not candidates:
+            available: list[str] = sorted({adapter.info["backend_type"] for adapter in adapters})
+            raise RuntimeError(f"조건에 맞는 어댑터가 없습니다. 요청: {backend_name or '자동'}, 사용 가능: {available}")
+
+        # 우선순위가 같으면 min이 먼저 나온 항목을 고르므로 wgpu의 백엔드 열거 순서가 유지됩니다.
+        return min(candidates, key=self._get_adapter_priority)
+
+    def _get_adapter_priority(self, adapter: wgpu.GPUAdapter) -> int:
+        adapter_type: str = adapter.info["adapter_type"]
+        return self._ADAPTER_PRIORITIES.get(adapter_type, self._UNKNOWN_ADAPTER_PRIORITY)
+
+    @staticmethod
+    @cache
+    def _enable_debug() -> None:
+        # 검증 플래그는 프로세스 전역 wgpu 인스턴스를 만들 때 한 번만 지정할 수 있어 재호출을 캐시로 막습니다.
+        set_instance_extras(flags=("Debug", "Validation"))

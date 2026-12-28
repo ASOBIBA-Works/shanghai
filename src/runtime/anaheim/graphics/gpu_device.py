@@ -1,11 +1,11 @@
-"""SDL3 GPU 장치와 리소스·파이프라인·명령 버퍼·스왑 체인 생성 기능을 제공합니다."""
+"""GPU 장치와 리소스·파이프라인·명령 버퍼·스왑 체인 생성 기능을 제공합니다."""
 
 from __future__ import annotations
 
 import ctypes
 from ctypes import byref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING
 
 from .._dependencies import SDL
 from .._dependencies._sdl3_helpers import _check_sdl_result, _get_sdl_error, _to_int
@@ -26,6 +26,8 @@ from .gpu_types import DEFAULT_SHADER_FORMATS, GPUIndexElementSize, GPUShaderFor
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    import wgpu
+
     from ..platform import Display
     from .gpu_graphics_pipeline import (
         GPUColorTargetDescription,
@@ -38,7 +40,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class GPUDeviceOptions:
-    """SDL3 GPU 장치 생성 옵션을 정의합니다."""
+    """GPU 장치 생성 옵션을 정의합니다."""
 
     shader_formats: GPUShaderFormat = DEFAULT_SHADER_FORMATS
     """장치가 지원할 셰이더 바이트코드 형식 조합."""
@@ -47,41 +49,19 @@ class GPUDeviceOptions:
     """그래픽스 디버그 검증 계층 활성화 여부."""
 
     driver_name: str | None = None
-    """명시적으로 선택할 GPU 드라이버 이름, 미지정 시 자동 선택."""
+    """명시적으로 선택할 wgpu 백엔드 이름(예: D3D12, Vulkan, Metal), 미지정 시 자동 선택."""
 
 
 class GPUDevice:
-    """SDL3 GPU 장치의 수명과 모든 하위 GPU 리소스 생성을 제공합니다."""
+    """GPU 장치의 수명과 모든 하위 GPU 리소스 생성을 제공합니다."""
 
-    def __init__(self, handle: SDL.GPUDevice) -> None:
-        """이미 생성된 네이티브 SDL3 GPU 장치 핸들을 감싸 초기화합니다.
-
-        Args:
-            handle: SDL3 GPU 장치 네이티브 핸들
-        """
-        self._handle: SDL.GPUDevice | None = handle
-
-    @classmethod
-    def create(cls, options: GPUDeviceOptions | None = None) -> Self:
-        """지정한 옵션으로 네이티브 SDL3 GPU 장치를 생성하고 래퍼를 반환합니다.
+    def __init__(self, handle: wgpu.GPUDevice) -> None:
+        """이미 생성된 wgpu 장치를 감싸 초기화합니다.
 
         Args:
-            options: GPU 장치 생성 옵션, 미지정 시 기본값 사용
-
-        Returns:
-            생성된 SDL3 GPU 장치를 소유하는 래퍼
-
-        Raises:
-            RuntimeError: SDL3 GPU 장치 생성에 실패한 경우
+            handle: 소유할 wgpu 장치
         """
-        resolved: GPUDeviceOptions = options or GPUDeviceOptions()
-        format_flags: int = resolved.shader_formats._to_sdl()
-        driver: bytes | None = resolved.driver_name.encode("utf-8") if resolved.driver_name is not None else None
-        handle: SDL.GPUDevice | None = SDL.CreateGPUDevice(format_flags, resolved.debug_mode, driver)
-        if not handle:
-            raise RuntimeError(f"SDL3 GPU 장치 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return cls(handle)
+        self._handle: wgpu.GPUDevice | None = handle
 
     @property
     def is_valid(self) -> bool:
@@ -90,9 +70,8 @@ class GPUDevice:
 
     @property
     def driver_name(self) -> str:
-        """현재 장치가 사용하는 GPU 드라이버 이름을 반환합니다."""
-        name: bytes | None = SDL.GetGPUDeviceDriver(self._native_handle)
-        return name.decode("utf-8", errors="replace") if name is not None else ""
+        """현재 장치가 사용하는 wgpu 백엔드 이름을 반환합니다."""
+        return str(self._native_device.adapter_info["backend_type"])
 
     @property
     def shader_formats(self) -> GPUShaderFormat:
@@ -532,7 +511,7 @@ class GPUDevice:
         Raises:
             RuntimeError: 대기에 실패했거나 장치가 이미 종료된 경우
         """
-        _check_sdl_result(SDL.WaitForGPUIdle(self._native_handle), "GPU 유휴 대기")
+        self._native_device.queue.on_submitted_work_done_sync()
 
     def wait_for_fences(self, fences: Sequence[GPUFence], *, wait_all: bool = True) -> None:
         """지정한 펜스 중 일부 또는 전체가 완료될 때까지 대기합니다.
@@ -558,19 +537,27 @@ class GPUDevice:
         Note:
             장치를 닫기 전에 생성한 모든 리소스와 스왑 체인을 먼저 해제해야 합니다.
         """
-        handle: SDL.GPUDevice | None = self._handle
+        handle: wgpu.GPUDevice | None = self._handle
         if handle is None:
             return
 
-        SDL.DestroyGPUDevice(handle)
+        handle.destroy()
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUDevice:
+    def _native_device(self) -> wgpu.GPUDevice:
         if self._handle is None:
             raise RuntimeError("GPU 장치가 이미 종료되었습니다.")
 
         return self._handle
+
+    @property
+    def _native_handle(self) -> SDL.GPUDevice:
+        # SDL 장치를 요구하는 미이전 코드에 wgpu 장치가 전달되지 않도록 여기서 차단합니다.
+        if self._handle is None:
+            raise RuntimeError("GPU 장치가 이미 종료되었습니다.")
+
+        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
 
     @staticmethod
     def _validate_non_negative_counts(*counts: int) -> None:
