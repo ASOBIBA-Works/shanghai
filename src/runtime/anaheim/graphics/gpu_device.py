@@ -74,6 +74,11 @@ class GPUDevice:
         return str(self._native_device.adapter_info["backend_type"])
 
     @property
+    def adapter_name(self) -> str:
+        """현재 장치가 실행되는 물리 어댑터 이름을 반환합니다."""
+        return str(self._native_device.adapter_info["device"])
+
+    @property
     def shader_formats(self) -> GPUShaderFormat:
         """현재 장치가 지원하는 셰이더 바이트코드 형식 조합을 반환합니다."""
         mask: int = _to_int(SDL.GetGPUShaderFormats(self._native_handle))
