@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from functools import cache
+from functools import cache, partial
 from typing import TYPE_CHECKING, ClassVar, override
 
 import wgpu
@@ -43,7 +43,6 @@ class RenderSubsystem(EngineSubsystem):
         self._swap_chains: dict[int, GPUSwapChain] = {}
         self._clear_color: GPUColor = GPUColor(0.0, 0.0, 0.0, 1.0)
         self._render_signal: Signal[SystemContext] = Signal()
-        self._context: SystemContext | None = None
         self._display_create_connection: ConnectionID | None = None
         self._display_close_connection: ConnectionID | None = None
 
@@ -79,16 +78,21 @@ class RenderSubsystem(EngineSubsystem):
         Raises:
             RuntimeError: GPU 장치 생성 또는 기존 창 연결에 실패한 경우
         """
-        self._context = context
         options: GPUDeviceOptions = GPUDeviceOptions()
         self._device = self._create_device(options)
 
         event_subsystem: EventSubsystem | None = context.engine.get_subsystem(EventSubsystem)
+        display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
         if event_subsystem is not None:
-            self._display_create_connection = event_subsystem.add_listener(DisplayCreateEvent, self._on_display_create)
+            if display_subsystem is not None:
+                self._display_create_connection = event_subsystem.add_listener(
+                    DisplayCreateEvent, partial(self._on_display_create, display_subsystem)
+                )
             self._display_close_connection = event_subsystem.add_listener(DisplayCloseEvent, self._on_display_close)
 
-        self._attach_existing_displays()
+        if display_subsystem is not None:
+            self._attach_existing_displays(display_subsystem)
+
         return SystemStatus.CONTINUE
 
     @override
@@ -175,7 +179,6 @@ class RenderSubsystem(EngineSubsystem):
         finally:
             self._command_buffer = None
             self._render_signal.clear()
-            self._context = None
 
     def attach_display(self, display: Display) -> GPUSwapChain:
         """지정한 창에 스왑 체인을 생성해 등록합니다.
@@ -301,16 +304,8 @@ class RenderSubsystem(EngineSubsystem):
         if first_error is not None:
             raise first_error
 
-    def _on_display_create(self, event: DisplayCreateEvent) -> None:
+    def _on_display_create(self, display_subsystem: DisplaySubsystem, event: DisplayCreateEvent) -> None:
         if self._device is None or not self._device.is_valid:
-            return
-
-        context: SystemContext | None = self._context
-        if context is None:
-            return
-
-        display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
-        if display_subsystem is None:
             return
 
         display: Display | None = display_subsystem.find_display_by_id(event.display_id)
@@ -328,15 +323,7 @@ class RenderSubsystem(EngineSubsystem):
 
         return self._device
 
-    def _attach_existing_displays(self) -> None:
-        context: SystemContext | None = self._context
-        if context is None:
-            return
-
-        display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
-        if display_subsystem is None:
-            return
-
+    def _attach_existing_displays(self, display_subsystem: DisplaySubsystem) -> None:
         for display in display_subsystem.displays:
             self.attach_display(display)
 
