@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import wgpu
 
-    from .gpu_texture import GPUTexture
-    from .gpu_types import GPUTextureFormat
+    from .gpu_texture import GPUTexture, GPUTextureFormat
 
 
 class GPUTarget:

@@ -3,22 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import TYPE_CHECKING, override
 
+from .gpu_buffer import GPUIndexElementSize
 from .gpu_resource import GPUResource
-from .gpu_types import (
-    GPUBlendFactor,
-    GPUBlendOp,
-    GPUCompareOp,
-    GPUCullMode,
-    GPUFillMode,
-    GPUFrontFace,
-    GPUIndexElementSize,
-    GPUPrimitiveTopology,
-    GPUTextureFormat,
-    GPUVertexElementFormat,
-    GPUVertexInputRate,
-)
+from .gpu_texture import GPUTextureFormat
 
 if TYPE_CHECKING:
     import wgpu
@@ -26,6 +16,296 @@ if TYPE_CHECKING:
     from .gpu_binding_state import GPUPipelineBindingLayout
     from .gpu_device import GPUDevice
     from .gpu_shader import GPUShader
+
+
+class GPUPrimitiveTopology(Enum):
+    """정점 데이터를 도형으로 조립하는 방식을 정의합니다."""
+
+    TRIANGLE_LIST = auto()
+    """연속된 3개의 정점마다 삼각형을 구성함을 의미합니다."""
+
+    TRIANGLE_STRIP = auto()
+    """이전 정점과 이어서 삼각형 띠를 구성함을 의미합니다."""
+
+    LINE_LIST = auto()
+    """연속된 2개의 정점마다 선분을 구성함을 의미합니다."""
+
+    LINE_STRIP = auto()
+    """연속된 정점을 연결해 선 띠를 구성함을 의미합니다."""
+
+    POINT_LIST = auto()
+    """각 정점을 독립된 점으로 그림을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUPrimitiveTopology.TRIANGLE_LIST:
+                return "triangle-list"
+            case GPUPrimitiveTopology.TRIANGLE_STRIP:
+                return "triangle-strip"
+            case GPUPrimitiveTopology.LINE_LIST:
+                return "line-list"
+            case GPUPrimitiveTopology.LINE_STRIP:
+                return "line-strip"
+            case GPUPrimitiveTopology.POINT_LIST:
+                return "point-list"
+
+
+class GPUFillMode(Enum):
+    """삼각형 래스터화 채움 방식을 정의합니다."""
+
+    FILL = auto()
+    """삼각형 내부를 채워 그림을 의미합니다."""
+
+    LINE = auto()
+    """삼각형 외곽선을 와이어프레임으로 그림을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUFillMode.FILL:
+                return "Fill"
+            case GPUFillMode.LINE:
+                return "Line"
+
+
+class GPUCullMode(Enum):
+    """삼각형 면 제거 기준을 정의합니다."""
+
+    NONE = auto()
+    """앞면과 뒷면을 모두 그림을 의미합니다."""
+
+    FRONT = auto()
+    """앞면을 제거함을 의미합니다."""
+
+    BACK = auto()
+    """뒷면을 제거함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUCullMode.NONE:
+                return "none"
+            case GPUCullMode.FRONT:
+                return "front"
+            case GPUCullMode.BACK:
+                return "back"
+
+
+class GPUFrontFace(Enum):
+    """삼각형 앞면의 정점 감기 방향을 정의합니다."""
+
+    COUNTER_CLOCKWISE = auto()
+    """반시계 방향을 앞면으로 간주함을 의미합니다."""
+
+    CLOCKWISE = auto()
+    """시계 방향을 앞면으로 간주함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUFrontFace.COUNTER_CLOCKWISE:
+                return "ccw"
+            case GPUFrontFace.CLOCKWISE:
+                return "cw"
+
+
+class GPUCompareOp(Enum):
+    """깊이 및 스텐실 비교 연산을 정의합니다."""
+
+    INVALID = auto()
+    """유효하지 않은 비교 연산을 의미합니다."""
+
+    NEVER = auto()
+    """항상 실패함을 의미합니다."""
+
+    LESS = auto()
+    """기존 값보다 작을 때 통과함을 의미합니다."""
+
+    EQUAL = auto()
+    """기존 값과 같을 때 통과함을 의미합니다."""
+
+    LESS_OR_EQUAL = auto()
+    """기존 값보다 작거나 같을 때 통과함을 의미합니다."""
+
+    GREATER = auto()
+    """기존 값보다 클 때 통과함을 의미합니다."""
+
+    NOT_EQUAL = auto()
+    """기존 값과 다를 때 통과함을 의미합니다."""
+
+    GREATER_OR_EQUAL = auto()
+    """기존 값보다 크거나 같을 때 통과함을 의미합니다."""
+
+    ALWAYS = auto()
+    """항상 통과함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUCompareOp.NEVER:
+                return "never"
+            case GPUCompareOp.LESS:
+                return "less"
+            case GPUCompareOp.EQUAL:
+                return "equal"
+            case GPUCompareOp.LESS_OR_EQUAL:
+                return "less-equal"
+            case GPUCompareOp.GREATER:
+                return "greater"
+            case GPUCompareOp.NOT_EQUAL:
+                return "not-equal"
+            case GPUCompareOp.GREATER_OR_EQUAL:
+                return "greater-equal"
+            case GPUCompareOp.ALWAYS:
+                return "always"
+            case _:
+                raise ValueError(f"wgpu에서 지원하지 않는 열거형 값입니다: {self}")
+
+
+class GPUBlendFactor(Enum):
+    """색상 블렌딩 계수를 정의합니다."""
+
+    ZERO = auto()
+    """0 계수를 의미합니다."""
+
+    ONE = auto()
+    """1 계수를 의미합니다."""
+
+    SRC_COLOR = auto()
+    """원본 색상 계수를 의미합니다."""
+
+    ONE_MINUS_SRC_COLOR = auto()
+    """1에서 원본 색상을 뺀 계수를 의미합니다."""
+
+    DST_COLOR = auto()
+    """대상 색상 계수를 의미합니다."""
+
+    ONE_MINUS_DST_COLOR = auto()
+    """1에서 대상 색상을 뺀 계수를 의미합니다."""
+
+    SRC_ALPHA = auto()
+    """원본 알파 계수를 의미합니다."""
+
+    ONE_MINUS_SRC_ALPHA = auto()
+    """1에서 원본 알파를 뺀 계수를 의미합니다."""
+
+    DST_ALPHA = auto()
+    """대상 알파 계수를 의미합니다."""
+
+    ONE_MINUS_DST_ALPHA = auto()
+    """1에서 대상 알파를 뺀 계수를 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUBlendFactor.ZERO:
+                return "zero"
+            case GPUBlendFactor.ONE:
+                return "one"
+            case GPUBlendFactor.SRC_COLOR:
+                return "src"
+            case GPUBlendFactor.ONE_MINUS_SRC_COLOR:
+                return "one-minus-src"
+            case GPUBlendFactor.DST_COLOR:
+                return "dst"
+            case GPUBlendFactor.ONE_MINUS_DST_COLOR:
+                return "one-minus-dst"
+            case GPUBlendFactor.SRC_ALPHA:
+                return "src-alpha"
+            case GPUBlendFactor.ONE_MINUS_SRC_ALPHA:
+                return "one-minus-src-alpha"
+            case GPUBlendFactor.DST_ALPHA:
+                return "dst-alpha"
+            case GPUBlendFactor.ONE_MINUS_DST_ALPHA:
+                return "one-minus-dst-alpha"
+
+
+class GPUBlendOp(Enum):
+    """색상 블렌딩 연산을 정의합니다."""
+
+    ADD = auto()
+    """원본과 대상을 더함을 의미합니다."""
+
+    SUBTRACT = auto()
+    """원본에서 대상을 뺌을 의미합니다."""
+
+    REVERSE_SUBTRACT = auto()
+    """대상에서 원본을 뺌을 의미합니다."""
+
+    MIN = auto()
+    """두 값 중 최솟값을 취함을 의미합니다."""
+
+    MAX = auto()
+    """두 값 중 최댓값을 취함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUBlendOp.ADD:
+                return "add"
+            case GPUBlendOp.SUBTRACT:
+                return "subtract"
+            case GPUBlendOp.REVERSE_SUBTRACT:
+                return "reverse-subtract"
+            case GPUBlendOp.MIN:
+                return "min"
+            case GPUBlendOp.MAX:
+                return "max"
+
+
+class GPUVertexElementFormat(Enum):
+    """정점 속성의 데이터 형식을 정의합니다."""
+
+    FLOAT = auto()
+    """32비트 부동소수점 1개를 의미합니다."""
+
+    FLOAT2 = auto()
+    """32비트 부동소수점 2개를 의미합니다."""
+
+    FLOAT3 = auto()
+    """32비트 부동소수점 3개를 의미합니다."""
+
+    FLOAT4 = auto()
+    """32비트 부동소수점 4개를 의미합니다."""
+
+    UBYTE4_NORM = auto()
+    """부호 없는 8비트 정수 4개 정규화 형식을 의미합니다."""
+
+    @property
+    def byte_size(self) -> int:
+        """속성 하나가 차지하는 바이트 크기를 반환합니다."""
+        sizes: dict[GPUVertexElementFormat, int] = {
+            GPUVertexElementFormat.FLOAT: 4,
+            GPUVertexElementFormat.FLOAT2: 8,
+            GPUVertexElementFormat.FLOAT3: 12,
+            GPUVertexElementFormat.FLOAT4: 16,
+            GPUVertexElementFormat.UBYTE4_NORM: 4,
+        }
+        return sizes[self]
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUVertexElementFormat.FLOAT:
+                return "float32"
+            case GPUVertexElementFormat.FLOAT2:
+                return "float32x2"
+            case GPUVertexElementFormat.FLOAT3:
+                return "float32x3"
+            case GPUVertexElementFormat.FLOAT4:
+                return "float32x4"
+            case GPUVertexElementFormat.UBYTE4_NORM:
+                return "unorm8x4"
+
+
+class GPUVertexInputRate(Enum):
+    """정점 버퍼 데이터가 갱신되는 주기를 정의합니다."""
+
+    VERTEX = auto()
+    """정점마다 다음 데이터를 읽음을 의미합니다."""
+
+    INSTANCE = auto()
+    """인스턴스마다 다음 데이터를 읽음을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUVertexInputRate.VERTEX:
+                return "vertex"
+            case GPUVertexInputRate.INSTANCE:
+                return "instance"
 
 
 @dataclass(frozen=True, slots=True)

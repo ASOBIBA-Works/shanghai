@@ -11,8 +11,7 @@ from wgpu.backends.wgpu_native.extras import set_instance_extras
 from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
 from ..platform import Display, DisplayCloseEvent, DisplayCreateEvent, DisplaySubsystem, EventSubsystem
 from .gpu_device import GPUDevice, GPUDeviceOptions
-from .gpu_render_pass import GPUColorTargetOptions, GPUDepthStencilTargetOptions
-from .gpu_types import GPULoadOp, GPUStoreOp
+from .gpu_render_pass import GPUColorTargetOptions, GPUDepthStencilTargetOptions, GPULoadOp, GPUStoreOp
 
 if TYPE_CHECKING:
     from collections.abc import Callable

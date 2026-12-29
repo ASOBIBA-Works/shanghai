@@ -3,15 +3,71 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING, override
 
 from .gpu_resource import GPUResource
-from .gpu_types import GPUFilter, GPUSamplerAddressMode, GPUSamplerMipmapMode
 
 if TYPE_CHECKING:
     import wgpu
 
     from .gpu_device import GPUDevice
+
+
+class GPUFilter(Enum):
+    """텍스처 샘플링 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 텍셀을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """주변 텍셀을 선형 보간함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUFilter.NEAREST:
+                return "nearest"
+            case GPUFilter.LINEAR:
+                return "linear"
+
+
+class GPUSamplerMipmapMode(Enum):
+    """밉맵 레벨 선택 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 밉맵 레벨을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """인접한 두 밉맵 레벨을 선형 보간함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUSamplerMipmapMode.NEAREST:
+                return "nearest"
+            case GPUSamplerMipmapMode.LINEAR:
+                return "linear"
+
+
+class GPUSamplerAddressMode(Enum):
+    """UV 범위를 벗어난 텍스처 좌표 처리 방식을 정의합니다."""
+
+    REPEAT = auto()
+    """텍스처를 반복함을 의미합니다."""
+
+    MIRRORED_REPEAT = auto()
+    """텍스처를 뒤집어 반복함을 의미합니다."""
+
+    CLAMP_TO_EDGE = auto()
+    """가장자리 텍셀 색상으로 고정함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUSamplerAddressMode.REPEAT:
+                return "repeat"
+            case GPUSamplerAddressMode.MIRRORED_REPEAT:
+                return "mirror-repeat"
+            case GPUSamplerAddressMode.CLAMP_TO_EDGE:
+                return "clamp-to-edge"
 
 
 @dataclass(frozen=True, slots=True)

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from ..platform import Display
     from .gpu_buffer import GPUBuffer
     from .gpu_pass_base import GPUPassBase
-    from .gpu_types import GPUColor
+    from .gpu_render_pass import GPUColor
 
 
 class GPUCommandBuffer:

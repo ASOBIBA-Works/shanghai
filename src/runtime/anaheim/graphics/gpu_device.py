@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, ClassVar
 import wgpu
 
 from .gpu_binding_state import GPUBindingPool, GPUPipelineBindingLayout
-from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage
+from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage, GPUIndexElementSize
 from .gpu_command_buffer import GPUCommandBuffer
 from .gpu_compute_pipeline import GPUComputePipeline, GPUComputePipelineOptions
 from .gpu_fence import GPUFence
-from .gpu_graphics_pipeline import GPUGraphicsPipeline, GPUGraphicsPipelineOptions
+from .gpu_graphics_pipeline import GPUFillMode, GPUGraphicsPipeline, GPUGraphicsPipelineOptions, GPUPrimitiveTopology
 from .gpu_mesh import GPUMesh, GPUMeshOptions
 from .gpu_resource import _align_copy_size, _write_native_buffer
 from .gpu_sampler import GPUSampler, GPUSamplerOptions
@@ -27,14 +27,8 @@ from .gpu_shader_binding import (
     parse_shader_bindings,
 )
 from .gpu_swap_chain import GPUSwapChain
-from .gpu_texture import GPUTexture, GPUTextureOptions, GPUTextureType, GPUTextureUsage
+from .gpu_texture import GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureType, GPUTextureUsage
 from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions
-from .gpu_types import (
-    GPUFillMode,
-    GPUIndexElementSize,
-    GPUPrimitiveTopology,
-    GPUTextureFormat,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

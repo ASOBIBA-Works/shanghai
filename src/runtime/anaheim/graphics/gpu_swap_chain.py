@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING, override
 
 import wgpu
 
+from .gpu_render_pass import GPUColor
 from .gpu_resource import GPUResource
 from .gpu_target import GPUTarget
-from .gpu_texture import GPUTexture, GPUTextureOptions, GPUTextureUsage
-from .gpu_types import GPUColor, GPUTextureFormat
+from .gpu_texture import GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureUsage
 
 if TYPE_CHECKING:
     from ..platform import Display

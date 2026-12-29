@@ -9,10 +9,125 @@ from typing import TYPE_CHECKING, ClassVar, override
 import wgpu
 
 from .gpu_resource import GPUResource
-from .gpu_types import GPUTextureFormat
 
 if TYPE_CHECKING:
     from .gpu_device import GPUDevice
+
+
+class GPUTextureFormat(Enum):
+    """텍스처와 렌더 타깃의 픽셀 형식을 정의합니다."""
+
+    INVALID = auto()
+    """유효하지 않은 픽셀 형식을 의미합니다."""
+
+    R8G8B8A8_UNORM = auto()
+    """선형 RGBA 8비트 정규화 형식을 의미합니다."""
+
+    B8G8R8A8_UNORM = auto()
+    """선형 BGRA 8비트 정규화 형식을 의미합니다."""
+
+    R8G8B8A8_UNORM_SRGB = auto()
+    """sRGB RGBA 8비트 정규화 형식을 의미합니다."""
+
+    B8G8R8A8_UNORM_SRGB = auto()
+    """sRGB BGRA 8비트 정규화 형식을 의미합니다."""
+
+    D16_UNORM = auto()
+    """16비트 정규화 깊이 형식을 의미합니다."""
+
+    D24_UNORM = auto()
+    """24비트 정규화 깊이 형식을 의미합니다."""
+
+    D32_FLOAT = auto()
+    """32비트 부동소수점 깊이 형식을 의미합니다."""
+
+    D24_UNORM_S8_UINT = auto()
+    """24비트 깊이와 8비트 스텐실 혼합 형식을 의미합니다."""
+
+    D32_FLOAT_S8_UINT = auto()
+    """32비트 부동소수점 깊이와 8비트 스텐실 혼합 형식을 의미합니다."""
+
+    @property
+    def is_depth_format(self) -> bool:
+        """깊이 또는 깊이·스텐실 픽셀 형식인지 반환합니다."""
+        return self in (
+            GPUTextureFormat.D16_UNORM,
+            GPUTextureFormat.D24_UNORM,
+            GPUTextureFormat.D32_FLOAT,
+            GPUTextureFormat.D24_UNORM_S8_UINT,
+            GPUTextureFormat.D32_FLOAT_S8_UINT,
+        )
+
+    @property
+    def has_stencil(self) -> bool:
+        """스텐실 성분을 포함하는 픽셀 형식인지 반환합니다."""
+        return self in (GPUTextureFormat.D24_UNORM_S8_UINT, GPUTextureFormat.D32_FLOAT_S8_UINT)
+
+    @property
+    def _transfer_pixel_size(self) -> int:
+        size: int | None = _TRANSFER_PIXEL_SIZES.get(self)
+        if size is None:
+            raise ValueError(f"버퍼와 주고받을 수 없는 텍스처 형식입니다: {self.name}")
+
+        return size
+
+    @classmethod
+    def _from_wgpu(cls, value: str) -> GPUTextureFormat:
+        match value:
+            case "rgba8unorm":
+                return cls.R8G8B8A8_UNORM
+            case "bgra8unorm":
+                return cls.B8G8R8A8_UNORM
+            case "rgba8unorm-srgb":
+                return cls.R8G8B8A8_UNORM_SRGB
+            case "bgra8unorm-srgb":
+                return cls.B8G8R8A8_UNORM_SRGB
+            case "depth16unorm":
+                return cls.D16_UNORM
+            case "depth24plus":
+                return cls.D24_UNORM
+            case "depth32float":
+                return cls.D32_FLOAT
+            case "depth24plus-stencil8":
+                return cls.D24_UNORM_S8_UINT
+            case "depth32float-stencil8":
+                return cls.D32_FLOAT_S8_UINT
+            case _:
+                raise ValueError(f"지원하지 않는 wgpu 텍스처 형식입니다: {value}")
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUTextureFormat.R8G8B8A8_UNORM:
+                return "rgba8unorm"
+            case GPUTextureFormat.B8G8R8A8_UNORM:
+                return "bgra8unorm"
+            case GPUTextureFormat.R8G8B8A8_UNORM_SRGB:
+                return "rgba8unorm-srgb"
+            case GPUTextureFormat.B8G8R8A8_UNORM_SRGB:
+                return "bgra8unorm-srgb"
+            case GPUTextureFormat.D16_UNORM:
+                return "depth16unorm"
+            case GPUTextureFormat.D24_UNORM:
+                return "depth24plus"
+            case GPUTextureFormat.D32_FLOAT:
+                return "depth32float"
+            case GPUTextureFormat.D24_UNORM_S8_UINT:
+                return "depth24plus-stencil8"
+            case GPUTextureFormat.D32_FLOAT_S8_UINT:
+                return "depth32float-stencil8"
+            case _:
+                raise ValueError(f"wgpu에서 지원하지 않는 열거형 값입니다: {self}")
+
+
+# 내부 메모리 배치가 정해지지 않은 24비트 깊이와 스텐실 혼합 형식은 wgpu에서 버퍼로 복사할 수 없습니다.
+_TRANSFER_PIXEL_SIZES: dict[GPUTextureFormat, int] = {
+    GPUTextureFormat.R8G8B8A8_UNORM: 4,
+    GPUTextureFormat.B8G8R8A8_UNORM: 4,
+    GPUTextureFormat.R8G8B8A8_UNORM_SRGB: 4,
+    GPUTextureFormat.B8G8R8A8_UNORM_SRGB: 4,
+    GPUTextureFormat.D16_UNORM: 2,
+    GPUTextureFormat.D32_FLOAT: 4,
+}
 
 
 class GPUTextureType(Enum):

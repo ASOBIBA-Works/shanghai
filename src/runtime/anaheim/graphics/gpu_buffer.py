@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import IntFlag
+from enum import Enum, IntFlag, auto
 from typing import TYPE_CHECKING, override
 
 import wgpu
@@ -12,6 +12,28 @@ from .gpu_resource import GPUResource, _validate_byte_range, _validate_copy_alig
 
 if TYPE_CHECKING:
     from .gpu_device import GPUDevice
+
+
+class GPUIndexElementSize(Enum):
+    """인덱스 버퍼 원소의 비트 크기를 정의합니다."""
+
+    UINT16 = auto()
+    """16비트 부호 없는 정수 인덱스를 의미합니다."""
+
+    UINT32 = auto()
+    """32비트 부호 없는 정수 인덱스를 의미합니다."""
+
+    @property
+    def byte_size(self) -> int:
+        """인덱스 하나가 차지하는 바이트 크기를 반환합니다."""
+        return 2 if self is GPUIndexElementSize.UINT16 else 4
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUIndexElementSize.UINT16:
+                return "uint16"
+            case GPUIndexElementSize.UINT32:
+                return "uint32"
 
 
 class GPUBufferUsage(IntFlag):

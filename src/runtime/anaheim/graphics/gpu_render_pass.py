@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING, override
 
 import wgpu
 
+from .gpu_buffer import GPUIndexElementSize
 from .gpu_pass_base import GPUPassBase
 from .gpu_shader_binding import (
     FRAGMENT_RESOURCE_GROUP,
@@ -15,14 +17,6 @@ from .gpu_shader_binding import (
     STORAGE_BINDING_OFFSET,
     VERTEX_RESOURCE_GROUP,
     VERTEX_UNIFORM_GROUP,
-)
-from .gpu_types import (
-    GPUColor,
-    GPUIndexElementSize,
-    GPULoadOp,
-    GPURect,
-    GPUStoreOp,
-    GPUViewport,
 )
 
 if TYPE_CHECKING:
@@ -34,6 +28,110 @@ if TYPE_CHECKING:
     from .gpu_sampler import GPUSampler
     from .gpu_target import GPUTarget
     from .gpu_texture import GPUTexture
+
+
+class GPULoadOp(Enum):
+    """렌더 패스 시작 시 타깃 내용을 처리하는 방식을 정의합니다."""
+
+    LOAD = auto()
+    """기존 타깃 내용을 유지함을 의미합니다."""
+
+    CLEAR = auto()
+    """지정한 초기값으로 타깃을 채움을 의미합니다."""
+
+    DONT_CARE = auto()
+    """기존 타깃 내용을 보존하지 않음을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        # wgpu에는 DONT_CARE가 없으므로 기존 내용을 읽어 오지 않는 clear로 대응합니다.
+        match self:
+            case GPULoadOp.LOAD:
+                return "load"
+            case GPULoadOp.CLEAR | GPULoadOp.DONT_CARE:
+                return "clear"
+
+
+class GPUStoreOp(Enum):
+    """렌더 패스 종료 시 타깃 내용을 저장하는 방식을 정의합니다."""
+
+    STORE = auto()
+    """렌더링 결과를 메모리에 저장함을 의미합니다."""
+
+    DONT_CARE = auto()
+    """렌더링 결과를 저장하지 않음을 의미합니다."""
+
+    RESOLVE = auto()
+    """멀티샘플 결과를 해소 타깃에 기록함을 의미합니다."""
+
+    RESOLVE_AND_STORE = auto()
+    """멀티샘플 결과를 해소하고 원본도 저장함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        # wgpu의 멀티샘플 해소는 저장 방식이 아니라 별도 해소 타깃으로 지정하므로 RESOLVE 계열은 대응 값이 없습니다.
+        match self:
+            case GPUStoreOp.STORE:
+                return "store"
+            case GPUStoreOp.DONT_CARE:
+                return "discard"
+            case _:
+                raise ValueError(f"wgpu에서 지원하지 않는 열거형 값입니다: {self}")
+
+
+@dataclass(frozen=True, slots=True)
+class GPUColor:
+    """정규화된 RGBA 부동소수점 색상을 정의합니다."""
+
+    r: float = 0.0
+    """적색 성분."""
+
+    g: float = 0.0
+    """녹색 성분."""
+
+    b: float = 0.0
+    """청색 성분."""
+
+    a: float = 1.0
+    """알파 성분."""
+
+
+@dataclass(frozen=True, slots=True)
+class GPUViewport:
+    """클립 공간을 화면 픽셀 좌표로 매핑하는 뷰포트를 정의합니다."""
+
+    x: float
+    """뷰포트 왼쪽 X 좌표."""
+
+    y: float
+    """뷰포트 위쪽 Y 좌표."""
+
+    width: float
+    """뷰포트 너비."""
+
+    height: float
+    """뷰포트 높이."""
+
+    min_depth: float = 0.0
+    """최소 깊이 값."""
+
+    max_depth: float = 1.0
+    """최대 깊이 값."""
+
+
+@dataclass(frozen=True, slots=True)
+class GPURect:
+    """시저 영역 등에 사용하는 정수 픽셀 사각형을 정의합니다."""
+
+    x: int
+    """사각형 왼쪽 X 좌표."""
+
+    y: int
+    """사각형 위쪽 Y 좌표."""
+
+    width: int
+    """사각형 너비."""
+
+    height: int
+    """사각형 높이."""
 
 
 @dataclass(frozen=True, slots=True)

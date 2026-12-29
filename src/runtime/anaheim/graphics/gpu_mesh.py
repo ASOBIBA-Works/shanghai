@@ -8,9 +8,8 @@ from typing import TYPE_CHECKING, override
 from .gpu_resource import GPUResource
 
 if TYPE_CHECKING:
-    from .gpu_buffer import GPUBuffer
+    from .gpu_buffer import GPUBuffer, GPUIndexElementSize
     from .gpu_device import GPUDevice
-    from .gpu_types import GPUIndexElementSize
 
 
 @dataclass(frozen=True, slots=True)
