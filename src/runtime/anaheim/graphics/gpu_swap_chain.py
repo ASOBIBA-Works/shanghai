@@ -9,7 +9,7 @@ import wgpu
 from .gpu_resource import GPUResource
 from .gpu_target import GPUTarget
 from .gpu_texture import GPUTexture, GPUTextureOptions, GPUTextureUsage
-from .gpu_types import GPUTextureFormat
+from .gpu_types import GPUColor, GPUTextureFormat
 
 if TYPE_CHECKING:
     from ..platform import Display
@@ -45,11 +45,21 @@ class GPUSwapChain(GPUResource):
         self._color_format: GPUTextureFormat = color_format
         self._depth_format: GPUTextureFormat = GPUTextureFormat.D32_FLOAT
         self._depth_texture: GPUTexture | None = None
+        self._clear_color: GPUColor = GPUColor()
 
     @property
     def display(self) -> Display:
         """렌더링 결과를 표시하는 창을 반환합니다."""
         return self._display
+
+    @property
+    def clear_color(self) -> GPUColor:
+        """해당 창의 렌더 패스를 시작할 때 화면을 채울 색상을 반환합니다."""
+        return self._clear_color
+
+    @clear_color.setter
+    def clear_color(self, value: GPUColor) -> None:
+        self._clear_color = value
 
     @property
     def color_format(self) -> GPUTextureFormat:

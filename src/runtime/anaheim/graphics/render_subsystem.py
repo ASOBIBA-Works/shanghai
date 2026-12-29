@@ -12,7 +12,7 @@ from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
 from ..platform import Display, DisplayCloseEvent, DisplayCreateEvent, DisplaySubsystem, EventSubsystem
 from .gpu_device import GPUDevice, GPUDeviceOptions
 from .gpu_render_pass import GPUColorTargetOptions, GPUDepthStencilTargetOptions
-from .gpu_types import GPUColor, GPULoadOp, GPUStoreOp
+from .gpu_types import GPULoadOp, GPUStoreOp
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,19 +41,9 @@ class RenderSubsystem(EngineSubsystem):
         self._device: GPUDevice | None = None
         self._command_buffer: GPUCommandBuffer | None = None
         self._swap_chains: dict[int, GPUSwapChain] = {}
-        self._clear_color: GPUColor = GPUColor(0.0, 0.0, 0.0, 1.0)
         self._render_signal: Signal[SystemContext] = Signal()
         self._display_create_connection: ConnectionID | None = None
         self._display_close_connection: ConnectionID | None = None
-
-    @property
-    def clear_color(self) -> GPUColor:
-        """각 창 렌더 패스 시작 시 사용하는 기본 클리어 색상을 반환합니다."""
-        return self._clear_color
-
-    @clear_color.setter
-    def clear_color(self, value: GPUColor) -> None:
-        self._clear_color = value
 
     @property
     def device(self) -> GPUDevice | None:
@@ -273,7 +263,7 @@ class RenderSubsystem(EngineSubsystem):
                 target=color_target,
                 load_op=GPULoadOp.CLEAR,
                 store_op=GPUStoreOp.STORE,
-                clear_color=self._clear_color,
+                clear_color=swap_chain.clear_color,
             ),
             GPUDepthStencilTargetOptions(
                 target=depth_target,
