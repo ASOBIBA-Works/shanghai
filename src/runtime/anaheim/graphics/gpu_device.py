@@ -14,15 +14,15 @@ from .._dependencies._sdl3_helpers import _check_sdl_result, _get_sdl_error, _to
 from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage
 from .gpu_command_buffer import GPUCommandBuffer
 from .gpu_compute_pipeline import GPUComputePipeline, GPUComputePipelineOptions
-from .gpu_copy_pass import GPUBufferLocation, GPUTransferBufferLocation
 from .gpu_fence import GPUFence
 from .gpu_graphics_pipeline import GPUGraphicsPipeline, GPUGraphicsPipelineOptions
 from .gpu_mesh import GPUMesh, GPUMeshOptions
+from .gpu_resource import _align_copy_size, _write_native_buffer
 from .gpu_sampler import GPUSampler, GPUSamplerOptions
 from .gpu_shader import GPUShader, GPUShaderOptions, GPUShaderStage
 from .gpu_swap_chain import GPUSwapChain
 from .gpu_texture import GPUTexture, GPUTextureOptions, GPUTextureType, GPUTextureUsage
-from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions, GPUTransferBufferUsage
+from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions
 from .gpu_types import DEFAULT_SHADER_FORMATS, GPUIndexElementSize, GPUShaderFormat, GPUTextureFormat
 
 if TYPE_CHECKING:
@@ -126,15 +126,7 @@ class GPUDevice:
         if options.size <= 0:
             raise ValueError("GPU 버퍼 크기는 양수여야 합니다.")
 
-        info: SDL.GPUBufferCreateInfo = SDL.GPUBufferCreateInfo(
-            usage=options.usage._to_sdl(),
-            size=options.size,
-        )
-        handle: SDL.GPUBuffer | None = SDL.CreateGPUBuffer(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 버퍼 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return GPUBuffer(handle, options)
+        return GPUBuffer(self._create_native_buffer(options.size, options.usage._to_wgpu()), options)
 
     def create_gpu_transfer_buffer(self, options: GPUTransferBufferOptions) -> GPUTransferBuffer:
         """CPU와 GPU 간 전송에 사용할 전송 버퍼를 생성합니다.
@@ -152,15 +144,7 @@ class GPUDevice:
         if options.size <= 0:
             raise ValueError("GPU 전송 버퍼 크기는 양수여야 합니다.")
 
-        info: SDL.GPUTransferBufferCreateInfo = SDL.GPUTransferBufferCreateInfo(
-            usage=options.usage._to_sdl(),
-            size=options.size,
-        )
-        handle: SDL.GPUTransferBuffer | None = SDL.CreateGPUTransferBuffer(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 전송 버퍼 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return GPUTransferBuffer(handle, options)
+        return GPUTransferBuffer(self._create_native_buffer(options.size, options.usage._to_wgpu()), options)
 
     def create_gpu_texture(self, options: GPUTextureOptions) -> GPUTexture:
         """지정한 유형의 GPU 텍스처를 생성합니다.
@@ -397,10 +381,10 @@ class GPUDevice:
 
         Raises:
             ValueError: 정점 또는 인덱스 데이터가 간격·원소 크기의 양의 배수가 아닌 경우
-            RuntimeError: 버퍼 생성·전송 버퍼 매핑·명령 제출에 실패한 경우
+            RuntimeError: 버퍼 생성 또는 데이터 쓰기에 실패했거나 장치가 종료된 경우
 
         Note:
-            내부에서 복사 패스를 즉시 제출하며, 실패 시 생성한 임시·영구 버퍼를 정리합니다.
+            업로드한 데이터는 이후 제출하는 명령 버퍼부터 반영되며, 실패 시 생성한 버퍼를 정리합니다.
         """
         if vertex_stride <= 0 or not vertex_data or len(vertex_data) % vertex_stride != 0:
             raise ValueError("정점 데이터 크기가 정점 간격의 양의 배수가 아닙니다.")
@@ -412,63 +396,25 @@ class GPUDevice:
         vertex_buffer: GPUBuffer = self.create_gpu_buffer(
             GPUBufferOptions(usage=GPUBufferUsage.VERTEX, size=len(vertex_data))
         )
+        index_buffer: GPUBuffer | None = None
         try:
-            index_buffer: GPUBuffer = self.create_gpu_buffer(
-                GPUBufferOptions(usage=GPUBufferUsage.INDEX, size=len(index_data))
+            index_buffer = self.create_gpu_buffer(GPUBufferOptions(usage=GPUBufferUsage.INDEX, size=len(index_data)))
+            _write_native_buffer(self, vertex_buffer._native_buffer, 0, vertex_data)
+            _write_native_buffer(self, index_buffer._native_buffer, 0, index_data)
+            return GPUMesh(
+                GPUMeshOptions(
+                    vertex_buffer=vertex_buffer,
+                    vertex_stride=vertex_stride,
+                    index_buffer=index_buffer,
+                    index_element_size=index_element_size,
+                )
             )
         except BaseException:
             vertex_buffer.release(self)
+            if index_buffer is not None:
+                index_buffer.release(self)
+
             raise
-
-        vertex_upload: GPUTransferBuffer | None = None
-        index_upload: GPUTransferBuffer | None = None
-        try:
-            vertex_upload = self.create_gpu_transfer_buffer(
-                GPUTransferBufferOptions(usage=GPUTransferBufferUsage.UPLOAD, size=len(vertex_data))
-            )
-            index_upload = self.create_gpu_transfer_buffer(
-                GPUTransferBufferOptions(usage=GPUTransferBufferUsage.UPLOAD, size=len(index_data))
-            )
-            vertex_upload.write(self, vertex_data)
-            index_upload.write(self, index_data)
-            command_buffer: GPUCommandBuffer = self.create_gpu_command_buffer()
-            try:
-                with command_buffer.copy_pass() as copy_pass:
-                    copy_pass.upload_buffer(
-                        GPUTransferBufferLocation(vertex_upload),
-                        GPUBufferLocation(vertex_buffer),
-                        len(vertex_data),
-                    )
-                    copy_pass.upload_buffer(
-                        GPUTransferBufferLocation(index_upload),
-                        GPUBufferLocation(index_buffer),
-                        len(index_data),
-                    )
-
-                command_buffer.submit()
-            except BaseException:
-                if command_buffer.is_valid and not command_buffer.has_active_pass:
-                    command_buffer.cancel()
-
-                raise
-        except BaseException:
-            vertex_buffer.release(self)
-            index_buffer.release(self)
-            raise
-        finally:
-            if index_upload is not None:
-                index_upload.release(self)
-            if vertex_upload is not None:
-                vertex_upload.release(self)
-
-        return GPUMesh(
-            GPUMeshOptions(
-                vertex_buffer=vertex_buffer,
-                vertex_stride=vertex_stride,
-                index_buffer=index_buffer,
-                index_element_size=index_element_size,
-            )
-        )
 
     def create_gpu_command_buffer(self) -> GPUCommandBuffer:
         """명령 기록과 제출에 사용할 새 GPU 명령 버퍼를 획득합니다.
@@ -557,6 +503,14 @@ class GPUDevice:
             raise RuntimeError("GPU 장치가 이미 종료되었습니다.")
 
         raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
+
+    def _create_native_buffer(self, size: int, usage: int) -> wgpu.GPUBuffer:
+        native_device: wgpu.GPUDevice = self._native_device
+        try:
+            # 정렬되지 않은 크기의 버퍼도 끝까지 복사할 수 있도록 할당 크기를 복사 정렬에 맞춰 올립니다.
+            return native_device.create_buffer(size=_align_copy_size(size), usage=usage)
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 버퍼 생성에 실패했습니다. {error}") from error
 
     @staticmethod
     def _validate_non_negative_counts(*counts: int) -> None:

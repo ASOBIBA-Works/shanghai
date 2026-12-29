@@ -1,4 +1,4 @@
-"""활성 SDL3 GPU 복사 패스의 버퍼·텍스처 전송 및 복사 기능을 제공합니다."""
+"""활성 GPU 복사 패스의 버퍼·텍스처 전송 및 복사 기능을 제공합니다."""
 
 from __future__ import annotations
 
@@ -6,8 +6,11 @@ from ctypes import byref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
+import wgpu
+
 from .._dependencies import SDL
 from .gpu_pass_base import GPUPassBase
+from .gpu_resource import _align_copy_size
 from .gpu_texture import GPUTextureType
 from .gpu_transfer_buffer import GPUTransferBufferUsage
 
@@ -79,14 +82,14 @@ class GPUTextureLocation:
     """대상 텍스처 배열 레이어."""
 
 
-class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
+class GPUCopyPass(GPUPassBase[wgpu.GPUCommandEncoder]):
     """전송 버퍼와 GPU 버퍼·텍스처 간의 업로드, 다운로드, 복사 명령을 기록합니다."""
 
-    def __init__(self, handle: SDL.GPUCopyPass) -> None:
-        """활성 네이티브 복사 패스 핸들을 감싸 초기화합니다.
+    def __init__(self, handle: wgpu.GPUCommandEncoder) -> None:
+        """복사 명령을 기록할 명령 인코더로 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 복사 패스 네이티브 핸들
+            handle: 소속 명령 버퍼의 wgpu 명령 인코더
         """
         super().__init__(handle)
 
@@ -95,8 +98,6 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
         source: GPUTransferBufferLocation,
         destination: GPUBufferLocation,
         size: int,
-        *,
-        cycle: bool = False,
     ) -> None:
         """전송 버퍼 데이터를 GPU 버퍼로 업로드합니다.
 
@@ -104,28 +105,28 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
             source: 데이터를 읽을 업로드용 전송 버퍼 위치
             destination: 데이터를 받을 GPU 버퍼 위치
             size: 업로드할 바이트 수
-            cycle: 대상 버퍼가 사용 중일 때 새 내부 버퍼로 순환할지 여부
 
         Raises:
-            ValueError: 용도가 UPLOAD가 아니거나 오프셋·크기가 범위를 벗어난 경우
+            ValueError: 용도가 UPLOAD가 아니거나 오프셋·크기의 범위 또는 정렬이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
+
+        Note:
+            오프셋은 4의 배수여야 하며, 대상 버퍼의 끝까지 쓰는 경우가 아니면 크기도 4의 배수여야 합니다.
         """
-        handle: SDL.GPUCopyPass = self._native_handle
+        handle: wgpu.GPUCommandEncoder = self._native_handle
         if source.transfer_buffer.usage is not GPUTransferBufferUsage.UPLOAD:
             raise ValueError("업로드용 전송 버퍼만 버퍼 업로드에 사용할 수 있습니다.")
 
         source.transfer_buffer._validate_range(source.offset, size)
-        destination.buffer._validate_range(destination.offset, size)
-        native_source: SDL.GPUTransferBufferLocation = SDL.GPUTransferBufferLocation(
-            transfer_buffer=source.transfer_buffer._native_handle,
-            offset=source.offset,
+        destination.buffer._validate_copy_range(destination.offset, size)
+        self._copy_native_buffer(
+            handle,
+            source.transfer_buffer._native_buffer,
+            source.offset,
+            destination.buffer._native_buffer,
+            destination.offset,
+            size,
         )
-        native_destination: SDL.GPUBufferRegion = SDL.GPUBufferRegion(
-            buffer=destination.buffer._native_handle,
-            offset=destination.offset,
-            size=size,
-        )
-        SDL.UploadToGPUBuffer(handle, byref(native_source), byref(native_destination), cycle)
 
     def download_buffer(
         self,
@@ -141,33 +142,32 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
             size: 다운로드할 바이트 수
 
         Raises:
-            ValueError: 용도가 DOWNLOAD가 아니거나 오프셋·크기가 범위를 벗어난 경우
+            ValueError: 용도가 DOWNLOAD가 아니거나 오프셋·크기의 범위 또는 정렬이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
+
+        Note:
+            오프셋은 4의 배수여야 하며, 대상 버퍼의 끝까지 쓰는 경우가 아니면 크기도 4의 배수여야 합니다.
         """
-        handle: SDL.GPUCopyPass = self._native_handle
+        handle: wgpu.GPUCommandEncoder = self._native_handle
         if destination.transfer_buffer.usage is not GPUTransferBufferUsage.DOWNLOAD:
             raise ValueError("다운로드용 전송 버퍼만 버퍼 다운로드에 사용할 수 있습니다.")
 
         source.buffer._validate_range(source.offset, size)
-        destination.transfer_buffer._validate_range(destination.offset, size)
-        native_source: SDL.GPUBufferRegion = SDL.GPUBufferRegion(
-            buffer=source.buffer._native_handle,
-            offset=source.offset,
-            size=size,
+        destination.transfer_buffer._validate_copy_range(destination.offset, size)
+        self._copy_native_buffer(
+            handle,
+            source.buffer._native_buffer,
+            source.offset,
+            destination.transfer_buffer._native_buffer,
+            destination.offset,
+            size,
         )
-        native_destination: SDL.GPUTransferBufferLocation = SDL.GPUTransferBufferLocation(
-            transfer_buffer=destination.transfer_buffer._native_handle,
-            offset=destination.offset,
-        )
-        SDL.DownloadFromGPUBuffer(handle, byref(native_source), byref(native_destination))
 
     def copy_buffer(
         self,
         source: GPUBufferLocation,
         destination: GPUBufferLocation,
         size: int,
-        *,
-        cycle: bool = False,
     ) -> None:
         """GPU 버퍼의 지정 바이트 범위를 다른 GPU 버퍼로 복사합니다.
 
@@ -175,24 +175,28 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
             source: 데이터를 읽을 원본 GPU 버퍼 위치
             destination: 데이터를 받을 대상 GPU 버퍼 위치
             size: 복사할 바이트 수
-            cycle: 대상 버퍼가 사용 중일 때 새 내부 버퍼로 순환할지 여부
 
         Raises:
-            ValueError: 오프셋 또는 크기가 버퍼 범위를 벗어난 경우
+            ValueError: 원본과 대상이 같은 버퍼이거나 오프셋·크기의 범위 또는 정렬이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
+
+        Note:
+            오프셋은 4의 배수여야 하며, 대상 버퍼의 끝까지 쓰는 경우가 아니면 크기도 4의 배수여야 합니다.
         """
-        handle: SDL.GPUCopyPass = self._native_handle
+        handle: wgpu.GPUCommandEncoder = self._native_handle
+        if source.buffer is destination.buffer:
+            raise ValueError("같은 GPU 버퍼 안에서는 복사할 수 없습니다.")
+
         source.buffer._validate_range(source.offset, size)
-        destination.buffer._validate_range(destination.offset, size)
-        native_source: SDL.GPUBufferLocation = SDL.GPUBufferLocation(
-            buffer=source.buffer._native_handle,
-            offset=source.offset,
+        destination.buffer._validate_copy_range(destination.offset, size)
+        self._copy_native_buffer(
+            handle,
+            source.buffer._native_buffer,
+            source.offset,
+            destination.buffer._native_buffer,
+            destination.offset,
+            size,
         )
-        native_destination: SDL.GPUBufferLocation = SDL.GPUBufferLocation(
-            buffer=destination.buffer._native_handle,
-            offset=destination.offset,
-        )
-        SDL.CopyGPUBufferToBuffer(handle, byref(native_source), byref(native_destination), size, cycle)
 
     def upload_texture(
         self,
@@ -214,7 +218,7 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
             ValueError: 전송 버퍼 용도·오프셋 또는 텍스처 영역이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
         """
-        handle: SDL.GPUCopyPass = self._native_handle
+        handle: SDL.GPUCopyPass = self._sdl_handle
         if source.transfer_buffer.usage is not GPUTransferBufferUsage.UPLOAD:
             raise ValueError("업로드용 전송 버퍼만 텍스처 업로드에 사용할 수 있습니다.")
 
@@ -257,7 +261,7 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
             ValueError: 전송 버퍼 용도·오프셋 또는 텍스처 영역이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
         """
-        handle: SDL.GPUCopyPass = self._native_handle
+        handle: SDL.GPUCopyPass = self._sdl_handle
         if destination.transfer_buffer.usage is not GPUTransferBufferUsage.DOWNLOAD:
             raise ValueError("다운로드용 전송 버퍼만 텍스처 다운로드에 사용할 수 있습니다.")
 
@@ -303,7 +307,7 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
             ValueError: 텍스처 영역이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
         """
-        handle: SDL.GPUCopyPass = self._native_handle
+        handle: SDL.GPUCopyPass = self._sdl_handle
         self._validate_texture_region(source, size)
         self._validate_texture_region(destination, size)
         width, height, depth = size
@@ -329,9 +333,35 @@ class GPUCopyPass(GPUPassBase[SDL.GPUCopyPass]):
 
     @override
     def _end(self) -> None:
-        handle: SDL.GPUCopyPass = self._native_handle
+        # wgpu의 복사 명령은 별도 패스 없이 인코더에 바로 기록되므로 참조만 비웁니다.
         self._handle = None
-        SDL.EndGPUCopyPass(handle)
+
+    @property
+    def _sdl_handle(self) -> SDL.GPUCopyPass:
+        # SDL 패스를 요구하는 미이전 텍스처 전송 코드에 wgpu 인코더가 전달되지 않도록 여기서 차단합니다.
+        if self._handle is None:
+            raise RuntimeError("이미 종료된 GPU 패스에는 명령을 기록할 수 없습니다.")
+
+        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
+
+    @staticmethod
+    def _copy_native_buffer(
+        encoder: wgpu.GPUCommandEncoder,
+        source: wgpu.GPUBuffer,
+        source_offset: int,
+        destination: wgpu.GPUBuffer,
+        destination_offset: int,
+        size: int,
+    ) -> None:
+        if source_offset % 4 != 0:
+            raise ValueError("원본 버퍼 오프셋은 4의 배수여야 합니다.")
+
+        try:
+            encoder.copy_buffer_to_buffer(
+                source, source_offset, destination, destination_offset, _align_copy_size(size)
+            )
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 버퍼 복사 기록에 실패했습니다. {error}") from error
 
     @staticmethod
     def _validate_transfer_info(info: GPUTextureTransferInfo) -> None:

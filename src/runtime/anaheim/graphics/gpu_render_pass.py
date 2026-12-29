@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ctypes import byref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
@@ -137,9 +136,10 @@ class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
             bindings: 순서대로 연결할 (정점 버퍼, 바이트 오프셋) 목록
 
         Raises:
+            ValueError: 슬롯 번호가 음수이거나 오프셋이 0 이상인 4의 배수가 아닌 경우
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._sdl_handle
+        handle: wgpu.GPURenderPassEncoder = self._native_handle
         if first_slot < 0:
             raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
 
@@ -147,14 +147,11 @@ class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
             return
 
         for _buffer, offset in bindings:
-            if offset < 0:
-                raise ValueError("정점 버퍼 오프셋은 0 이상이어야 합니다.")
+            if offset < 0 or offset % 4 != 0:
+                raise ValueError("정점 버퍼 오프셋은 0 이상인 4의 배수여야 합니다.")
 
-        native_bindings: list[SDL.GPUBufferBinding] = [
-            SDL.GPUBufferBinding(buffer=buffer._native_handle, offset=offset) for buffer, offset in bindings
-        ]
-        native_array: object = (SDL.GPUBufferBinding * len(native_bindings))(*native_bindings)
-        SDL.BindGPUVertexBuffers(handle, first_slot, native_array, len(native_bindings))
+        for slot, (buffer, offset) in enumerate(bindings, first_slot):
+            handle.set_vertex_buffer(slot, buffer._native_buffer, offset)
 
     def bind_index_buffer(
         self,
@@ -171,15 +168,14 @@ class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
             offset: 버퍼 시작 기준 바이트 오프셋
 
         Raises:
-            ValueError: 오프셋이 음수인 경우
+            ValueError: 오프셋이 음수이거나 인덱스 원소 크기의 배수가 아닌 경우
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._sdl_handle
-        if offset < 0:
-            raise ValueError("인덱스 버퍼 오프셋은 0 이상이어야 합니다.")
+        handle: wgpu.GPURenderPassEncoder = self._native_handle
+        if offset < 0 or offset % element_size.byte_size != 0:
+            raise ValueError("인덱스 버퍼 오프셋은 0 이상이며 인덱스 원소 크기의 배수여야 합니다.")
 
-        binding: SDL.GPUBufferBinding = SDL.GPUBufferBinding(buffer=buffer._native_handle, offset=offset)
-        SDL.BindGPUIndexBuffer(handle, byref(binding), element_size._to_sdl())
+        handle.set_index_buffer(buffer._native_buffer, element_size._to_wgpu(), offset)
 
     def bind_fragment_samplers(
         self,

@@ -520,18 +520,14 @@ class GPUIndexElementSize(Enum):
         """인덱스 하나가 차지하는 바이트 크기를 반환합니다."""
         return 2 if self is GPUIndexElementSize.UINT16 else 4
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUIndexElementSize:
-        return _enum_from_sdl(cls, _INDEX_ELEMENT_SIZE_MAP, value, "인덱스 원소 크기")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_INDEX_ELEMENT_SIZE_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_INDEX_ELEMENT_SIZE_MAP, self)
 
 
-_INDEX_ELEMENT_SIZE_MAP: tuple[tuple[GPUIndexElementSize, str], ...] = (
-    (GPUIndexElementSize.UINT16, "GPU_INDEXELEMENTSIZE_16BIT"),
-    (GPUIndexElementSize.UINT32, "GPU_INDEXELEMENTSIZE_32BIT"),
-)
+_INDEX_ELEMENT_SIZE_MAP: dict[GPUIndexElementSize, str] = {
+    GPUIndexElementSize.UINT16: "uint16",
+    GPUIndexElementSize.UINT32: "uint32",
+}
 
 
 class GPUFilter(Enum):

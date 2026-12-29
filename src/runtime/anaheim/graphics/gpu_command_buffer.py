@@ -101,7 +101,7 @@ class GPUCommandBuffer:
             명령을 기록할 활성 복사 패스
 
         Raises:
-            RuntimeError: 다른 패스가 진행 중이거나 이미 제출되었거나 시작에 실패한 경우
+            RuntimeError: 다른 패스가 진행 중이거나 이미 제출된 경우
         """
         gpu_pass: GPUCopyPass = self._begin_copy_pass()
         try:
@@ -208,13 +208,7 @@ class GPUCommandBuffer:
         return compute_pass
 
     def _begin_copy_pass(self) -> GPUCopyPass:
-        self._require_idle()
-        command: SDL.GPUCommandBuffer = self._native_handle
-        handle: SDL.GPUCopyPass | None = SDL.BeginGPUCopyPass(command)
-        if not handle:
-            raise RuntimeError(f"GPU 복사 패스 시작에 실패했습니다. {_get_sdl_error()}")
-
-        copy_pass: GPUCopyPass = GPUCopyPass(handle)
+        copy_pass: GPUCopyPass = GPUCopyPass(self._require_idle())
         self._active_pass = copy_pass
         return copy_pass
 
