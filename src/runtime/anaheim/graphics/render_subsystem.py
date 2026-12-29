@@ -123,12 +123,14 @@ class RenderSubsystem(EngineSubsystem):
             프레임 제출을 마치면 CONTINUE
 
         Raises:
-            RuntimeError: 명령 버퍼 획득, 타깃 획득, 패스 기록 또는 제출에 실패한 경우
+            RuntimeError: 명령 버퍼 획득, 타깃 획득, 패스 기록, 제출 또는 화면 표시에 실패한 경우
 
         Note:
             EventSubsystem이 등록된 경우 창 닫기 요청 시 DisplayCloseEvent가 on_tick에 전달되어
             DisplaySubsystem.on_post_tick보다 먼저 스왑 체인이 해제됩니다.
             destroy_display()를 직접 호출하는 경우에는 먼저 detach_display()를 호출해야 합니다.
+            타깃을 획득한 모든 창의 기록과 제출이 성공해야 화면에 표시하며, 그 전에 실패하면 해당 프레임을 버립니다.
+            표시 단계에서는 한 창이 실패해도 나머지 창을 모두 표시한 뒤 첫 번째 오류를 전달합니다.
         """
         device: GPUDevice | None = self._device
         if device is None or not self._swap_chains:
@@ -136,7 +138,7 @@ class RenderSubsystem(EngineSubsystem):
 
         display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
         command_buffer: GPUCommandBuffer = device.create_gpu_command_buffer()
-        acquired_any: bool = False
+        acquired_swap_chains: list[GPUSwapChain] = []
         try:
             for display_id, swap_chain in tuple(self._swap_chains.items()):
                 if display_subsystem is not None:
@@ -144,41 +146,26 @@ class RenderSubsystem(EngineSubsystem):
                     if display is None or display.should_close:
                         continue
 
-                color_target: GPUTarget | None = swap_chain.acquire_color_target(command_buffer)
+                color_target: GPUTarget | None = swap_chain.acquire_color_target()
                 if color_target is None:
                     continue
 
+                acquired_swap_chains.append(swap_chain)
                 depth_target: GPUTarget = swap_chain.acquire_depth_target(device, color_target.size)
-                acquired_any = True
-                with command_buffer.render_pass(
-                    GPUColorTargetOptions(
-                        target=color_target,
-                        load_op=GPULoadOp.CLEAR,
-                        store_op=GPUStoreOp.STORE,
-                        clear_color=self._clear_color,
-                    ),
-                    GPUDepthStencilTargetOptions(
-                        target=depth_target,
-                        load_op=GPULoadOp.CLEAR,
-                        store_op=GPUStoreOp.DONT_CARE,
-                        clear_depth=1.0,
-                    ),
-                ) as render_pass:
-                    self._active_render_display_id = display_id
-                    self._active_command_buffer = command_buffer
-                    self._active_render_pass = render_pass
-                    self._active_color_target = color_target
-                    self._active_depth_target = depth_target
-                    try:
-                        self._render_signal.emit(context)
-                    finally:
-                        self._clear_active_state()
-        finally:
-            if command_buffer.is_valid and not command_buffer.has_active_pass:
-                if acquired_any:
-                    command_buffer.submit()
-                else:
-                    command_buffer.cancel()
+                self._record_display(context, command_buffer, display_id, color_target, depth_target)
+
+            if not acquired_swap_chains:
+                command_buffer.cancel()
+                return SystemStatus.CONTINUE
+
+            command_buffer.submit()
+            self._present_swap_chains(acquired_swap_chains)
+        except BaseException:
+            # 표시하지 않은 타깃은 다음 프레임에 다시 획득해 지우므로, 제출 전 실패라면 기록한 명령만 버립니다.
+            if command_buffer.is_valid:
+                command_buffer.cancel()
+
+            raise
 
         return SystemStatus.CONTINUE
 
@@ -242,12 +229,13 @@ class RenderSubsystem(EngineSubsystem):
             등록된 스왑 체인을 해제했으면 True, 해당 스왑 체인이 없으면 False
 
         Raises:
-            RuntimeError: 해당 창의 렌더 패스를 기록 중이거나 유휴 대기·해제에 실패한 경우
+            RuntimeError: 렌더 콜백 실행 중이거나 유휴 대기·해제에 실패한 경우
         """
-        display_id: int = display.id if isinstance(display, Display) else display
-        if self._active_render_display_id == display_id:
-            raise RuntimeError("렌더 패스를 기록하는 동안에는 해당 창의 스왑 체인을 해제할 수 없습니다.")
+        # 다른 창의 리소스도 제출 전인 명령 버퍼가 참조하거나 이번 프레임에서 이어 그릴 수 있습니다.
+        if self._active_command_buffer is not None:
+            raise RuntimeError("렌더 콜백이 실행되는 동안에는 스왑 체인을 해제할 수 없습니다.")
 
+        display_id: int = display.id if isinstance(display, Display) else display
         swap_chain: GPUSwapChain | None = self._swap_chains.get(display_id)
         if swap_chain is None:
             return False
@@ -289,6 +277,53 @@ class RenderSubsystem(EngineSubsystem):
             connection_id: 등록 시 반환받은 연결 식별자
         """
         self._render_signal.disconnect(connection_id)
+
+    def _record_display(
+        self,
+        context: SystemContext,
+        command_buffer: GPUCommandBuffer,
+        display_id: int,
+        color_target: GPUTarget,
+        depth_target: GPUTarget,
+    ) -> None:
+        with command_buffer.render_pass(
+            GPUColorTargetOptions(
+                target=color_target,
+                load_op=GPULoadOp.CLEAR,
+                store_op=GPUStoreOp.STORE,
+                clear_color=self._clear_color,
+            ),
+            GPUDepthStencilTargetOptions(
+                target=depth_target,
+                load_op=GPULoadOp.CLEAR,
+                store_op=GPUStoreOp.DONT_CARE,
+                clear_depth=1.0,
+            ),
+        ) as render_pass:
+            self._active_render_display_id = display_id
+            self._active_command_buffer = command_buffer
+            self._active_render_pass = render_pass
+            self._active_color_target = color_target
+            self._active_depth_target = depth_target
+            try:
+                self._render_signal.emit(context)
+            finally:
+                self._clear_active_state()
+
+    @staticmethod
+    def _present_swap_chains(swap_chains: list[GPUSwapChain]) -> None:
+        first_error: RuntimeError | None = None
+        for swap_chain in swap_chains:
+            try:
+                swap_chain.present()
+            except RuntimeError as error:
+                if first_error is None:
+                    first_error = error
+                else:
+                    first_error.add_note(f"다른 창의 표시도 실패했습니다. {error}")
+
+        if first_error is not None:
+            raise first_error
 
     def _on_display_create(self, event: DisplayCreateEvent) -> None:
         if self._device is None or not self._device.is_valid:

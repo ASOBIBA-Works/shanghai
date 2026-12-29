@@ -7,6 +7,8 @@ from ctypes import byref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import wgpu
+
 from .._dependencies import SDL
 from .._dependencies._sdl3_helpers import _check_sdl_result, _get_sdl_error, _to_int
 from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage
@@ -25,8 +27,6 @@ from .gpu_types import DEFAULT_SHADER_FORMATS, GPUIndexElementSize, GPUShaderFor
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    import wgpu
 
     from ..platform import Display
     from .gpu_graphics_pipeline import (
@@ -193,18 +193,17 @@ class GPUDevice:
         if options.texture_type is GPUTextureType.CUBE_ARRAY and options.layer_count_or_depth % 6 != 0:
             raise ValueError("큐브맵 배열 텍스처의 layer_count_or_depth는 6의 배수여야 합니다.")
 
-        info: SDL.GPUTextureCreateInfo = SDL.GPUTextureCreateInfo(
-            type=options.texture_type._to_sdl(),
-            format=options.texture_format._to_sdl(),
-            usage=options.usage._to_sdl(),
-            width=options.width,
-            height=options.height,
-            layer_count_or_depth=options.layer_count_or_depth,
-            num_levels=options.num_levels,
-        )
-        handle: SDL.GPUTexture | None = SDL.CreateGPUTexture(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 텍스처 생성에 실패했습니다. {_get_sdl_error()}")
+        native_device: wgpu.GPUDevice = self._native_device
+        try:
+            handle: wgpu.GPUTexture = native_device.create_texture(
+                size=(options.width, options.height, options.layer_count_or_depth),
+                mip_level_count=options.num_levels,
+                dimension=options.texture_type._to_wgpu(),
+                format=options.texture_format._to_wgpu(),
+                usage=options.usage._to_wgpu(),
+            )
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 텍스처 생성에 실패했습니다. {error}") from error
 
         return GPUTexture(handle, options)
 
@@ -481,13 +480,15 @@ class GPUDevice:
             RuntimeError: 명령 버퍼 획득에 실패했거나 장치가 종료된 경우
 
         Note:
-            SDL3 GPU 명령 버퍼는 재사용할 수 없으며 한 번 제출하거나 취소해야 합니다.
+            GPU 명령 버퍼는 재사용할 수 없으며 한 번 제출하거나 취소해야 합니다.
         """
-        handle: SDL.GPUCommandBuffer | None = SDL.AcquireGPUCommandBuffer(self._native_handle)
-        if not handle:
-            raise RuntimeError(f"GPU 명령 버퍼 획득에 실패했습니다. {_get_sdl_error()}")
+        native_device: wgpu.GPUDevice = self._native_device
+        try:
+            encoder: wgpu.GPUCommandEncoder = native_device.create_command_encoder()
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 명령 버퍼 획득에 실패했습니다. {error}") from error
 
-        return GPUCommandBuffer(handle)
+        return GPUCommandBuffer(encoder, native_device.queue)
 
     def create_gpu_swap_chain(self, display: Display) -> GPUSwapChain:
         """지정한 플랫폼 창을 연결해 GPU 스왑 체인을 생성합니다.
@@ -499,16 +500,9 @@ class GPUDevice:
             창과 연결된 GPU 스왑 체인
 
         Raises:
-            RuntimeError: 창 연결, 형식 조회, 깊이 형식 선택에 실패했거나 장치가 종료된 경우
+            RuntimeError: 창 연결 또는 출력 형식 설정에 실패했거나 장치가 종료된 경우
         """
-        native_device: SDL.GPUDevice = self._native_handle
-        native_window: SDL.Window = display._native_handle
-        _check_sdl_result(SDL.ClaimWindowForGPUDevice(native_device, native_window), "GPU 장치에 창 연결")
-        try:
-            return GPUSwapChain(self, display)
-        except BaseException:
-            SDL.ReleaseWindowFromGPUDevice(native_device, native_window)
-            raise
+        return GPUSwapChain(self, display)
 
     def wait_for_idle(self) -> None:
         """장치에 제출된 모든 GPU 명령이 완료될 때까지 대기합니다.

@@ -1,4 +1,4 @@
-"""SDL3 GPU 파이프라인·패스·샘플러에서 공유하는 열거형과 값 타입을 정의합니다."""
+"""GPU 파이프라인·패스·샘플러에서 공유하는 열거형과 값 타입을 정의합니다."""
 
 from __future__ import annotations
 
@@ -28,6 +28,14 @@ def _enum_to_sdl[TEnum: Enum](mapping: tuple[tuple[TEnum, str], ...], member: TE
             return int(getattr(SDL, symbol))
 
     raise ValueError(f"매핑되지 않은 열거형 값입니다: {member}")
+
+
+def _enum_to_wgpu[TEnum: Enum](mapping: dict[TEnum, str], member: TEnum) -> str:
+    value: str | None = mapping.get(member)
+    if value is None:
+        raise ValueError(f"wgpu에서 지원하지 않는 열거형 값입니다: {member}")
+
+    return value
 
 
 class GPUShaderFormat(IntFlag):
@@ -129,12 +137,28 @@ class GPUTextureFormat(Enum):
             GPUTextureFormat.D32_FLOAT_S8_UINT,
         )
 
+    @property
+    def has_stencil(self) -> bool:
+        """스텐실 성분을 포함하는 픽셀 형식인지 반환합니다."""
+        return self in (GPUTextureFormat.D24_UNORM_S8_UINT, GPUTextureFormat.D32_FLOAT_S8_UINT)
+
     @classmethod
     def _from_sdl(cls, value: int) -> GPUTextureFormat:
         return _enum_from_sdl(cls, _TEXTURE_FORMAT_MAP, value, "텍스처 형식")
 
     def _to_sdl(self) -> int:
         return _enum_to_sdl(_TEXTURE_FORMAT_MAP, self)
+
+    @classmethod
+    def _from_wgpu(cls, value: str) -> GPUTextureFormat:
+        for member, name in _WGPU_TEXTURE_FORMATS.items():
+            if name == value:
+                return member
+
+        raise ValueError(f"지원하지 않는 wgpu 텍스처 형식입니다: {value}")
+
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_WGPU_TEXTURE_FORMATS, self)
 
 
 _TEXTURE_FORMAT_MAP: tuple[tuple[GPUTextureFormat, str], ...] = (
@@ -149,6 +173,18 @@ _TEXTURE_FORMAT_MAP: tuple[tuple[GPUTextureFormat, str], ...] = (
     (GPUTextureFormat.D24_UNORM_S8_UINT, "GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT"),
     (GPUTextureFormat.D32_FLOAT_S8_UINT, "GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT"),
 )
+
+_WGPU_TEXTURE_FORMATS: dict[GPUTextureFormat, str] = {
+    GPUTextureFormat.R8G8B8A8_UNORM: "rgba8unorm",
+    GPUTextureFormat.B8G8R8A8_UNORM: "bgra8unorm",
+    GPUTextureFormat.R8G8B8A8_UNORM_SRGB: "rgba8unorm-srgb",
+    GPUTextureFormat.B8G8R8A8_UNORM_SRGB: "bgra8unorm-srgb",
+    GPUTextureFormat.D16_UNORM: "depth16unorm",
+    GPUTextureFormat.D24_UNORM: "depth24plus",
+    GPUTextureFormat.D32_FLOAT: "depth32float",
+    GPUTextureFormat.D24_UNORM_S8_UINT: "depth24plus-stencil8",
+    GPUTextureFormat.D32_FLOAT_S8_UINT: "depth32float-stencil8",
+}
 
 
 class GPUPrimitiveTopology(Enum):
@@ -583,19 +619,16 @@ class GPULoadOp(Enum):
     DONT_CARE = auto()
     """기존 타깃 내용을 보존하지 않음을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPULoadOp:
-        return _enum_from_sdl(cls, _LOAD_OP_MAP, value, "로드 연산")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_LOAD_OP_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_LOAD_OP_MAP, self)
 
 
-_LOAD_OP_MAP: tuple[tuple[GPULoadOp, str], ...] = (
-    (GPULoadOp.LOAD, "GPU_LOADOP_LOAD"),
-    (GPULoadOp.CLEAR, "GPU_LOADOP_CLEAR"),
-    (GPULoadOp.DONT_CARE, "GPU_LOADOP_DONT_CARE"),
-)
+# wgpu에는 DONT_CARE가 없으므로 기존 내용을 읽어 오지 않는 clear로 대응합니다.
+_LOAD_OP_MAP: dict[GPULoadOp, str] = {
+    GPULoadOp.LOAD: "load",
+    GPULoadOp.CLEAR: "clear",
+    GPULoadOp.DONT_CARE: "clear",
+}
 
 
 class GPUStoreOp(Enum):
@@ -613,20 +646,15 @@ class GPUStoreOp(Enum):
     RESOLVE_AND_STORE = auto()
     """멀티샘플 결과를 해소하고 원본도 저장함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUStoreOp:
-        return _enum_from_sdl(cls, _STORE_OP_MAP, value, "스토어 연산")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_STORE_OP_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_STORE_OP_MAP, self)
 
 
-_STORE_OP_MAP: tuple[tuple[GPUStoreOp, str], ...] = (
-    (GPUStoreOp.STORE, "GPU_STOREOP_STORE"),
-    (GPUStoreOp.DONT_CARE, "GPU_STOREOP_DONT_CARE"),
-    (GPUStoreOp.RESOLVE, "GPU_STOREOP_RESOLVE"),
-    (GPUStoreOp.RESOLVE_AND_STORE, "GPU_STOREOP_RESOLVE_AND_STORE"),
-)
+# wgpu의 멀티샘플 해소는 저장 방식이 아니라 별도 해소 타깃으로 지정하므로 RESOLVE 계열은 대응 값이 없습니다.
+_STORE_OP_MAP: dict[GPUStoreOp, str] = {
+    GPUStoreOp.STORE: "store",
+    GPUStoreOp.DONT_CARE: "discard",
+}
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,10 +1,12 @@
-"""활성 SDL3 GPU 렌더 패스의 바인딩 및 그리기 명령 기록 기능을 제공합니다."""
+"""활성 GPU 렌더 패스의 바인딩 및 그리기 명령 기록 기능을 제공합니다."""
 
 from __future__ import annotations
 
 from ctypes import byref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
+
+import wgpu
 
 from .._dependencies import SDL
 from .gpu_pass_base import GPUPassBase
@@ -44,9 +46,6 @@ class GPUColorTargetOptions:
     clear_color: GPUColor = GPUColor()
     """load_op이 CLEAR일 때 사용할 초기화 색상."""
 
-    cycle: bool = False
-    """기존 리소스가 사용 중일 때 새 내부 버퍼로 순환할지 여부."""
-
 
 @dataclass(frozen=True, slots=True)
 class GPUDepthStencilTargetOptions:
@@ -73,18 +72,15 @@ class GPUDepthStencilTargetOptions:
     clear_stencil: int = 0
     """stencil_load_op이 CLEAR일 때 사용할 초기 스텐실 값."""
 
-    cycle: bool = False
-    """기존 깊이 리소스가 사용 중일 때 새 내부 버퍼로 순환할지 여부."""
 
-
-class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
+class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
     """래스터 파이프라인, 버퍼·샘플러·유니폼 바인딩과 그리기 명령을 기록합니다."""
 
-    def __init__(self, handle: SDL.GPURenderPass, command_buffer: GPUCommandBuffer) -> None:
+    def __init__(self, handle: wgpu.GPURenderPassEncoder, command_buffer: GPUCommandBuffer) -> None:
         """활성 네이티브 렌더 패스 핸들과 소속 명령 버퍼를 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 렌더 패스 네이티브 핸들
+            handle: 활성 wgpu 렌더 패스 인코더
             command_buffer: 해당 패스를 시작한 명령 버퍼
         """
         super().__init__(handle)
@@ -100,7 +96,7 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
         Raises:
             RuntimeError: 패스가 이미 종료되었거나 파이프라인이 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
+        handle: SDL.GPURenderPass = self._sdl_handle
         SDL.BindGPUGraphicsPipeline(handle, pipeline._native_handle)
         self._has_pipeline = True
 
@@ -113,16 +109,14 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
         Raises:
             RuntimeError: 패스가 이미 종료된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
-        native: SDL.GPUViewport = SDL.GPUViewport(
-            x=viewport.x,
-            y=viewport.y,
-            w=viewport.width,
-            h=viewport.height,
-            min_depth=viewport.min_depth,
-            max_depth=viewport.max_depth,
+        self._native_handle.set_viewport(
+            viewport.x,
+            viewport.y,
+            viewport.width,
+            viewport.height,
+            viewport.min_depth,
+            viewport.max_depth,
         )
-        SDL.SetGPUViewport(handle, byref(native))
 
     def set_scissor(self, rect: GPURect) -> None:
         """그리기를 허용할 픽셀 시저 영역을 설정합니다.
@@ -133,9 +127,7 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
         Raises:
             RuntimeError: 패스가 이미 종료된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
-        native: SDL.Rect = SDL.Rect(x=rect.x, y=rect.y, w=rect.width, h=rect.height)
-        SDL.SetGPUScissor(handle, byref(native))
+        self._native_handle.set_scissor_rect(rect.x, rect.y, rect.width, rect.height)
 
     def bind_vertex_buffers(self, first_slot: int, bindings: Sequence[tuple[GPUBuffer, int]]) -> None:
         """지정한 슬롯부터 하나 이상의 (버퍼, 오프셋) 쌍을 정점 버퍼로 바인딩합니다.
@@ -147,7 +139,7 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
         Raises:
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
+        handle: SDL.GPURenderPass = self._sdl_handle
         if first_slot < 0:
             raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
 
@@ -182,7 +174,7 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
             ValueError: 오프셋이 음수인 경우
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
+        handle: SDL.GPURenderPass = self._sdl_handle
         if offset < 0:
             raise ValueError("인덱스 버퍼 오프셋은 0 이상이어야 합니다.")
 
@@ -204,7 +196,7 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
             ValueError: 슬롯 번호가 음수인 경우
             RuntimeError: 패스가 이미 종료되었거나 리소스가 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
+        handle: SDL.GPURenderPass = self._sdl_handle
         if first_slot < 0:
             raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
 
@@ -229,7 +221,7 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
             ValueError: 슬롯 번호가 음수인 경우
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
+        handle: SDL.GPURenderPass = self._sdl_handle
         if first_slot < 0:
             raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
 
@@ -251,7 +243,7 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
             ValueError: 슬롯 번호가 음수인 경우
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        handle: SDL.GPURenderPass = self._native_handle
+        handle: SDL.GPURenderPass = self._sdl_handle
         if first_slot < 0:
             raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
 
@@ -310,14 +302,14 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
             ValueError: 정점·인스턴스 수가 양수가 아니거나 시작 번호가 음수인 경우
             RuntimeError: 패스가 종료되었거나 파이프라인이 바인딩되지 않은 경우
         """
-        handle: SDL.GPURenderPass = self._require_draw()
+        handle: wgpu.GPURenderPassEncoder = self._require_draw()
         if vertex_count <= 0 or instance_count <= 0:
             raise ValueError("정점 수와 인스턴스 수는 양수여야 합니다.")
 
         if first_vertex < 0 or first_instance < 0:
             raise ValueError("시작 정점과 시작 인스턴스 번호는 0 이상이어야 합니다.")
 
-        SDL.DrawGPUPrimitives(handle, vertex_count, instance_count, first_vertex, first_instance)
+        handle.draw(vertex_count, instance_count, first_vertex, first_instance)
 
     def draw_indexed(
         self,
@@ -341,21 +333,29 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
             ValueError: 인덱스·인스턴스 수가 양수가 아니거나 시작 번호가 음수인 경우
             RuntimeError: 패스가 종료되었거나 파이프라인이 바인딩되지 않은 경우
         """
-        handle: SDL.GPURenderPass = self._require_draw()
+        handle: wgpu.GPURenderPassEncoder = self._require_draw()
         if index_count <= 0 or instance_count <= 0:
             raise ValueError("인덱스 수와 인스턴스 수는 양수여야 합니다.")
 
         if first_index < 0 or first_instance < 0:
             raise ValueError("시작 인덱스와 시작 인스턴스 번호는 0 이상이어야 합니다.")
 
-        SDL.DrawGPUIndexedPrimitives(handle, index_count, instance_count, first_index, vertex_offset, first_instance)
+        handle.draw_indexed(index_count, instance_count, first_index, vertex_offset, first_instance)
 
     @override
     def _end(self) -> None:
-        handle: SDL.GPURenderPass = self._native_handle
+        handle: wgpu.GPURenderPassEncoder = self._native_handle
         self._handle = None
         self._command_buffer = None
-        SDL.EndGPURenderPass(handle)
+        handle.end()
+
+    @property
+    def _sdl_handle(self) -> SDL.GPURenderPass:
+        # SDL 패스를 요구하는 미이전 바인딩 코드에 wgpu 패스가 전달되지 않도록 여기서 차단합니다.
+        if self._handle is None:
+            raise RuntimeError("이미 종료된 GPU 패스에는 명령을 기록할 수 없습니다.")
+
+        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
 
     def _require_command_buffer(self) -> GPUCommandBuffer:
         if self._handle is None or self._command_buffer is None:
@@ -363,8 +363,8 @@ class GPURenderPass(GPUPassBase[SDL.GPURenderPass]):
 
         return self._command_buffer
 
-    def _require_draw(self) -> SDL.GPURenderPass:
-        handle: SDL.GPURenderPass = self._native_handle
+    def _require_draw(self) -> wgpu.GPURenderPassEncoder:
+        handle: wgpu.GPURenderPassEncoder = self._native_handle
         if not self._has_pipeline:
             raise RuntimeError("그리기 명령 전에 그래픽스 파이프라인을 바인딩해야 합니다.")
 

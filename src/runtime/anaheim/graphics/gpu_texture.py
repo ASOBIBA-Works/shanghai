@@ -1,10 +1,12 @@
-"""SDL3 GPU 텍스처 리소스와 생성 옵션을 정의합니다."""
+"""GPU 텍스처 리소스와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, IntFlag, auto
 from typing import TYPE_CHECKING, override
+
+import wgpu
 
 from .._dependencies import SDL
 from .gpu_resource import GPUResource
@@ -38,6 +40,10 @@ class GPUTextureType(Enum):
 
     def _to_sdl(self) -> int:
         return _enum_to_sdl(_TEXTURE_TYPE_MAP, self)
+
+    def _to_wgpu(self) -> str:
+        # wgpu에서 배열과 큐브맵은 2차원 텍스처이며 해석 방식은 뷰를 만들 때 지정합니다.
+        return "3d" if self is GPUTextureType.TEXTURE_3D else "2d"
 
 
 _TEXTURE_TYPE_MAP: tuple[tuple[GPUTextureType, str], ...] = (
@@ -103,6 +109,24 @@ class GPUTextureUsage(IntFlag):
 
         return result
 
+    def _to_wgpu(self) -> int:
+        # 복사 용도를 따로 선언하지 않는 공개 API에서도 복사 패스를 쓸 수 있도록 항상 허용합니다.
+        result: int = wgpu.TextureUsage.COPY_SRC | wgpu.TextureUsage.COPY_DST
+        if self & GPUTextureUsage.SAMPLER:
+            result |= wgpu.TextureUsage.TEXTURE_BINDING
+        if self & (GPUTextureUsage.COLOR_TARGET | GPUTextureUsage.DEPTH_STENCIL_TARGET):
+            result |= wgpu.TextureUsage.RENDER_ATTACHMENT
+
+        storage: GPUTextureUsage = (
+            GPUTextureUsage.GRAPHICS_STORAGE_READ
+            | GPUTextureUsage.COMPUTE_STORAGE_READ
+            | GPUTextureUsage.COMPUTE_STORAGE_WRITE
+        )
+        if self & storage:
+            result |= wgpu.TextureUsage.STORAGE_BINDING
+
+        return result
+
 
 @dataclass(frozen=True, slots=True)
 class GPUTextureOptions:
@@ -133,14 +157,14 @@ class GPUTextureOptions:
 class GPUTexture(GPUResource):
     """GPU 장치에 생성된 텍스처의 수명과 메타데이터를 관리합니다."""
 
-    def __init__(self, handle: SDL.GPUTexture, options: GPUTextureOptions) -> None:
+    def __init__(self, handle: wgpu.GPUTexture, options: GPUTextureOptions) -> None:
         """생성된 네이티브 텍스처 핸들을 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 텍스처 네이티브 핸들
+            handle: 소유할 wgpu 텍스처
             options: 유형·크기·픽셀 형식·용도·밉맵·레이어/깊이 옵션
         """
-        self._handle: SDL.GPUTexture | None = handle
+        self._handle: wgpu.GPUTexture | None = handle
         self._options: GPUTextureOptions = options
 
     @property
@@ -216,16 +240,24 @@ class GPUTexture(GPUResource):
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
             해당 텍스처를 참조하는 렌더·복사 패스와 GPU 작업이 끝난 뒤 호출해야 합니다.
         """
-        handle: SDL.GPUTexture | None = self._handle
+        handle: wgpu.GPUTexture | None = self._handle
         if handle is None:
             return
 
-        SDL.ReleaseGPUTexture(device._native_handle, handle)
+        handle.destroy()
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUTexture:
+    def _native_texture(self) -> wgpu.GPUTexture:
         if self._handle is None:
             raise RuntimeError("GPU 텍스처가 이미 해제되었습니다.")
 
         return self._handle
+
+    @property
+    def _native_handle(self) -> SDL.GPUTexture:
+        # SDL 텍스처를 요구하는 미이전 코드에 wgpu 텍스처가 전달되지 않도록 여기서 차단합니다.
+        if self._handle is None:
+            raise RuntimeError("GPU 텍스처가 이미 해제되었습니다.")
+
+        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
