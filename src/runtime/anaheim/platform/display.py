@@ -6,7 +6,7 @@ from ctypes import byref, c_int
 from typing import Final
 
 from .._dependencies import SDL
-from .._dependencies._sdl3_helpers import _check_sdl_result, _get_sdl_error, _to_int
+from .._dependencies._sdl3_helpers import _check_sdl_result, _get_sdl_error, _get_window_surface_info, _to_int
 
 
 class Display:
@@ -108,6 +108,22 @@ class Display:
         _check_sdl_result(SDL.SetWindowSize(handle, width, height), "클라이언트 크기 변경")
 
     @property
+    def pixel_size(self) -> tuple[int, int]:
+        """화면 배율이 반영된 클라이언트 영역의 실제 픽셀 크기를 반환합니다."""
+        handle: SDL.Window = self._native_handle
+        width: c_int = c_int()
+        height: c_int = c_int()
+        success: bool = SDL.GetWindowSizeInPixels(handle, byref(width), byref(height))
+        _check_sdl_result(success, "창 픽셀 크기 조회")
+        return width.value, height.value
+
+    @property
+    def minimized(self) -> bool:
+        """창이 최소화되어 있는지 반환합니다."""
+        handle: SDL.Window = self._native_handle
+        return bool(_to_int(SDL.GetWindowFlags(handle)) & SDL.WINDOW_MINIMIZED)
+
+    @property
     def bordered(self) -> bool:
         """테두리와 제목 표시줄의 사용 여부를 반환합니다."""
         handle: SDL.Window = self._native_handle
@@ -146,6 +162,9 @@ class Display:
             raise RuntimeError("창이 열려 있지 않습니다.")
 
         return self._handle
+
+    def _get_surface_info(self) -> dict[str, int | str]:
+        return _get_window_surface_info(self._native_handle)
 
     def _get_border_size(self) -> tuple[int, int]:
         handle: SDL.Window = self._native_handle
