@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, override
 
 import wgpu
 
-from .gpu_render_pass import GPUColor
 from .gpu_resource import GPUResource
 from .gpu_target import GPUTarget
 from .gpu_texture import GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureUsage
@@ -45,7 +44,7 @@ class GPUSwapChain(GPUResource):
         self._color_format: GPUTextureFormat = color_format
         self._depth_format: GPUTextureFormat = GPUTextureFormat.D32_FLOAT
         self._depth_texture: GPUTexture | None = None
-        self._clear_color: GPUColor = GPUColor()
+        self._clear_color: tuple[int, int, int, int] = (0, 0, 0, 255)
 
     @property
     def display(self) -> Display:
@@ -53,12 +52,12 @@ class GPUSwapChain(GPUResource):
         return self._display
 
     @property
-    def clear_color(self) -> GPUColor:
-        """해당 창의 렌더 패스를 시작할 때 화면을 채울 색상을 반환합니다."""
+    def clear_color(self) -> tuple[int, int, int, int]:
+        """해당 창의 렌더 패스를 시작할 때 화면을 채울 0~255 범위의 RGBA 색상을 반환합니다."""
         return self._clear_color
 
     @clear_color.setter
-    def clear_color(self, value: GPUColor) -> None:
+    def clear_color(self, value: tuple[int, int, int, int]) -> None:
         self._clear_color = value
 
     @property

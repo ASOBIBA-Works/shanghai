@@ -35,7 +35,6 @@ from .gpu_graphics_pipeline import (
 from .gpu_mesh import GPUMesh, GPUMeshOptions
 from .gpu_pass_base import GPUPassBase
 from .gpu_render_pass import (
-    GPUColor,
     GPUColorTargetOptions,
     GPUDepthStencilTargetOptions,
     GPULoadOp,
@@ -60,7 +59,6 @@ __all__ = [
     "GPUBufferLocation",
     "GPUBufferOptions",
     "GPUBufferUsage",
-    "GPUColor",
     "GPUColorTargetBlendState",
     "GPUColorTargetDescription",
     "GPUColorTargetOptions",

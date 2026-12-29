@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from ..platform import Display
     from .gpu_buffer import GPUBuffer
     from .gpu_pass_base import GPUPassBase
-    from .gpu_render_pass import GPUColor
 
 
 class GPUCommandBuffer:
@@ -262,12 +261,12 @@ class GPUCommandBuffer:
 
     @staticmethod
     def _build_color_target(options: GPUColorTargetOptions) -> wgpu.RenderPassColorAttachment:
-        color: GPUColor = options.clear_color
+        r, g, b, a = options.clear_color
         return wgpu.RenderPassColorAttachment(
             view=options.target._native_view,
             load_op=options.load_op._to_wgpu(),
             store_op=options.store_op._to_wgpu(),
-            clear_value=(color.r, color.g, color.b, color.a),
+            clear_value=(r / 255, g / 255, b / 255, a / 255),
         )
 
     @staticmethod

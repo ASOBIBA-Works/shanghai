@@ -78,23 +78,6 @@ class GPUStoreOp(Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class GPUColor:
-    """정규화된 RGBA 부동소수점 색상을 정의합니다."""
-
-    r: float = 0.0
-    """적색 성분."""
-
-    g: float = 0.0
-    """녹색 성분."""
-
-    b: float = 0.0
-    """청색 성분."""
-
-    a: float = 1.0
-    """알파 성분."""
-
-
-@dataclass(frozen=True, slots=True)
 class GPUViewport:
     """클립 공간을 화면 픽셀 좌표로 매핑하는 뷰포트를 정의합니다."""
 
@@ -147,8 +130,8 @@ class GPUColorTargetOptions:
     store_op: GPUStoreOp = GPUStoreOp.STORE
     """패스 종료 시 렌더링 결과를 저장하는 방식."""
 
-    clear_color: GPUColor = GPUColor()
-    """load_op이 CLEAR일 때 사용할 초기화 색상."""
+    clear_color: tuple[int, int, int, int] = (0, 0, 0, 255)
+    """load_op이 CLEAR일 때 사용할 0~255 범위의 RGBA 초기화 색상."""
 
 
 @dataclass(frozen=True, slots=True)
