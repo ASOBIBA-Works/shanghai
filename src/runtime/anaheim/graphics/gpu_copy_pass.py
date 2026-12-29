@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from ctypes import byref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 import wgpu
 
-from .._dependencies import SDL
 from .gpu_pass_base import GPUPassBase
-from .gpu_resource import _align_copy_size
+from .gpu_resource import _COPY_ALIGNMENT, _align_copy_size
 from .gpu_texture import GPUTextureType
 from .gpu_transfer_buffer import GPUTransferBufferUsage
 
@@ -84,6 +82,9 @@ class GPUTextureLocation:
 
 class GPUCopyPass(GPUPassBase[wgpu.GPUCommandEncoder]):
     """전송 버퍼와 GPU 버퍼·텍스처 간의 업로드, 다운로드, 복사 명령을 기록합니다."""
+
+    _TEXTURE_ROW_ALIGNMENT: ClassVar[int] = 256
+    """여러 행을 한 번에 복사할 때 wgpu가 행 간격에 요구하는 바이트 정렬."""
 
     def __init__(self, handle: wgpu.GPUCommandEncoder) -> None:
         """복사 명령을 기록할 명령 인코더로 초기화합니다.
@@ -203,8 +204,6 @@ class GPUCopyPass(GPUPassBase[wgpu.GPUCommandEncoder]):
         source: GPUTextureTransferInfo,
         destination: GPUTextureLocation,
         size: tuple[int, int, int],
-        *,
-        cycle: bool = False,
     ) -> None:
         """전송 버퍼의 픽셀 데이터를 GPU 텍스처 영역으로 업로드합니다.
 
@@ -212,37 +211,27 @@ class GPUCopyPass(GPUPassBase[wgpu.GPUCommandEncoder]):
             source: 픽셀 데이터를 보관한 업로드용 전송 정보
             destination: 데이터를 기록할 텍스처 시작 위치
             size: 업로드할 영역의 (너비, 높이, 깊이) 픽셀 크기
-            cycle: 대상 텍스처가 사용 중일 때 새 내부 버퍼로 순환할지 여부
 
         Raises:
             ValueError: 전송 버퍼 용도·오프셋 또는 텍스처 영역이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
+
+        Note:
+            행 간격이 256바이트의 배수가 아니면 행마다 나누어 복사하므로 큰 텍스처에서는 배수로 맞추는 편이 빠릅니다.
         """
-        handle: SDL.GPUCopyPass = self._sdl_handle
+        handle: wgpu.GPUCommandEncoder = self._native_handle
         if source.transfer_buffer.usage is not GPUTransferBufferUsage.UPLOAD:
             raise ValueError("업로드용 전송 버퍼만 텍스처 업로드에 사용할 수 있습니다.")
 
-        self._validate_transfer_info(source)
         self._validate_texture_region(destination, size)
-        width, height, depth = size
-        native_source: SDL.GPUTextureTransferInfo = SDL.GPUTextureTransferInfo(
-            transfer_buffer=source.transfer_buffer._native_handle,
-            offset=source.offset,
-            pixels_per_row=source.pixels_per_row,
-            rows_per_layer=source.rows_per_layer,
-        )
-        native_destination: SDL.GPUTextureRegion = SDL.GPUTextureRegion(
-            texture=destination.texture._native_handle,
-            mip_level=destination.mip_level,
-            layer=destination.layer,
-            x=destination.x,
-            y=destination.y,
-            z=destination.z,
-            w=width,
-            h=height,
-            d=depth,
-        )
-        SDL.UploadToGPUTexture(handle, byref(native_source), byref(native_destination), cycle)
+        for layout, origin, extent in self._split_texture_copy(source, destination, size):
+            handle.copy_buffer_to_texture(
+                layout,
+                wgpu.TexelCopyTextureInfo(
+                    texture=destination.texture._native_texture, mip_level=destination.mip_level, origin=origin
+                ),
+                extent,
+            )
 
     def download_texture(
         self,
@@ -260,40 +249,29 @@ class GPUCopyPass(GPUPassBase[wgpu.GPUCommandEncoder]):
         Raises:
             ValueError: 전송 버퍼 용도·오프셋 또는 텍스처 영역이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
+
+        Note:
+            행 간격이 256바이트의 배수가 아니면 행마다 나누어 복사하므로 큰 텍스처에서는 배수로 맞추는 편이 빠릅니다.
         """
-        handle: SDL.GPUCopyPass = self._sdl_handle
+        handle: wgpu.GPUCommandEncoder = self._native_handle
         if destination.transfer_buffer.usage is not GPUTransferBufferUsage.DOWNLOAD:
             raise ValueError("다운로드용 전송 버퍼만 텍스처 다운로드에 사용할 수 있습니다.")
 
-        self._validate_transfer_info(destination)
         self._validate_texture_region(source, size)
-        width, height, depth = size
-        native_source: SDL.GPUTextureRegion = SDL.GPUTextureRegion(
-            texture=source.texture._native_handle,
-            mip_level=source.mip_level,
-            layer=source.layer,
-            x=source.x,
-            y=source.y,
-            z=source.z,
-            w=width,
-            h=height,
-            d=depth,
-        )
-        native_destination: SDL.GPUTextureTransferInfo = SDL.GPUTextureTransferInfo(
-            transfer_buffer=destination.transfer_buffer._native_handle,
-            offset=destination.offset,
-            pixels_per_row=destination.pixels_per_row,
-            rows_per_layer=destination.rows_per_layer,
-        )
-        SDL.DownloadFromGPUTexture(handle, byref(native_source), byref(native_destination))
+        for layout, origin, extent in self._split_texture_copy(destination, source, size):
+            handle.copy_texture_to_buffer(
+                wgpu.TexelCopyTextureInfo(
+                    texture=source.texture._native_texture, mip_level=source.mip_level, origin=origin
+                ),
+                layout,
+                extent,
+            )
 
     def copy_texture(
         self,
         source: GPUTextureLocation,
         destination: GPUTextureLocation,
         size: tuple[int, int, int],
-        *,
-        cycle: bool = False,
     ) -> None:
         """원본 텍스처 영역을 대상 텍스처의 지정 위치로 복사합니다.
 
@@ -301,48 +279,28 @@ class GPUCopyPass(GPUPassBase[wgpu.GPUCommandEncoder]):
             source: 데이터를 읽을 원본 텍스처 시작 위치
             destination: 데이터를 기록할 대상 텍스처 시작 위치
             size: 복사할 영역의 (너비, 높이, 깊이) 픽셀 크기
-            cycle: 대상 텍스처가 사용 중일 때 새 내부 버퍼로 순환할지 여부
 
         Raises:
             ValueError: 텍스처 영역이 유효하지 않은 경우
             RuntimeError: 패스가 종료되었거나 리소스가 해제된 경우
         """
-        handle: SDL.GPUCopyPass = self._sdl_handle
+        handle: wgpu.GPUCommandEncoder = self._native_handle
         self._validate_texture_region(source, size)
         self._validate_texture_region(destination, size)
-        width, height, depth = size
-        native_source: SDL.GPUTextureLocation = SDL.GPUTextureLocation(
-            texture=source.texture._native_handle,
-            mip_level=source.mip_level,
-            layer=source.layer,
-            x=source.x,
-            y=source.y,
-            z=source.z,
+        native_source, native_destination = (
+            wgpu.TexelCopyTextureInfo(
+                texture=location.texture._native_texture,
+                mip_level=location.mip_level,
+                origin=self._get_texture_origin(location),
+            )
+            for location in (source, destination)
         )
-        native_destination: SDL.GPUTextureLocation = SDL.GPUTextureLocation(
-            texture=destination.texture._native_handle,
-            mip_level=destination.mip_level,
-            layer=destination.layer,
-            x=destination.x,
-            y=destination.y,
-            z=destination.z,
-        )
-        SDL.CopyGPUTextureToTexture(
-            handle, byref(native_source), byref(native_destination), width, height, depth, cycle
-        )
+        handle.copy_texture_to_texture(native_source, native_destination, size)
 
     @override
     def _end(self) -> None:
         # wgpu의 복사 명령은 별도 패스 없이 인코더에 바로 기록되므로 참조만 비웁니다.
         self._handle = None
-
-    @property
-    def _sdl_handle(self) -> SDL.GPUCopyPass:
-        # SDL 패스를 요구하는 미이전 텍스처 전송 코드에 wgpu 인코더가 전달되지 않도록 여기서 차단합니다.
-        if self._handle is None:
-            raise RuntimeError("이미 종료된 GPU 패스에는 명령을 기록할 수 없습니다.")
-
-        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
 
     @staticmethod
     def _copy_native_buffer(
@@ -364,12 +322,59 @@ class GPUCopyPass(GPUPassBase[wgpu.GPUCommandEncoder]):
             raise RuntimeError(f"GPU 버퍼 복사 기록에 실패했습니다. {error}") from error
 
     @staticmethod
-    def _validate_transfer_info(info: GPUTextureTransferInfo) -> None:
-        if info.offset < 0 or info.offset >= info.transfer_buffer.size:
-            raise ValueError("전송 버퍼 오프셋이 유효 범위를 벗어났습니다.")
+    def _get_texture_origin(location: GPUTextureLocation) -> tuple[int, int, int]:
+        # wgpu는 배열 레이어와 3차원 깊이를 모두 원점의 세 번째 좌표로 지정합니다.
+        is_volume: bool = location.texture.texture_type is GPUTextureType.TEXTURE_3D
+        return location.x, location.y, location.z if is_volume else location.layer
 
-        if info.pixels_per_row < 0 or info.rows_per_layer < 0:
-            raise ValueError("전송 버퍼 행 간격과 레이어 행 수는 0 이상이어야 합니다.")
+    @classmethod
+    def _split_texture_copy(
+        cls,
+        info: GPUTextureTransferInfo,
+        location: GPUTextureLocation,
+        size: tuple[int, int, int],
+    ) -> list[tuple[wgpu.TexelCopyBufferInfo, tuple[int, int, int], tuple[int, int, int]]]:
+        width, height, depth = size
+        pixel_size: int = location.texture.texture_format._transfer_pixel_size
+        pixels_per_row: int = info.pixels_per_row or width
+        rows_per_layer: int = info.rows_per_layer or height
+        if pixels_per_row < width or rows_per_layer < height:
+            raise ValueError("전송 버퍼의 행 간격과 레이어 행 수는 복사할 영역보다 작을 수 없습니다.")
+
+        if info.offset < 0 or info.offset % _COPY_ALIGNMENT != 0:
+            raise ValueError(f"전송 버퍼 오프셋은 0 이상인 {_COPY_ALIGNMENT}의 배수여야 합니다.")
+
+        row_pitch: int = pixels_per_row * pixel_size
+        layer_pitch: int = row_pitch * rows_per_layer
+        used_size: int = layer_pitch * (depth - 1) + row_pitch * (height - 1) + width * pixel_size
+        info.transfer_buffer._validate_range(info.offset, used_size)
+        buffer: wgpu.GPUBuffer = info.transfer_buffer._native_buffer
+        x, y, z = cls._get_texture_origin(location)
+        if row_pitch % cls._TEXTURE_ROW_ALIGNMENT == 0:
+            layout: wgpu.TexelCopyBufferInfo = wgpu.TexelCopyBufferInfo(
+                buffer=buffer, offset=info.offset, bytes_per_row=row_pitch, rows_per_image=rows_per_layer
+            )
+            return [(layout, (x, y, z), size)]
+
+        if row_pitch % _COPY_ALIGNMENT != 0 and (height > 1 or depth > 1):
+            raise ValueError(f"전송 버퍼의 행 간격은 {_COPY_ALIGNMENT}바이트의 배수여야 합니다.")
+
+        # 한 행만 복사하면 행 간격은 쓰이지 않으므로, 한 행씩 나누고 정렬 조건을 만족하는 값을 전달합니다.
+        aligned_pitch: int = -(-row_pitch // cls._TEXTURE_ROW_ALIGNMENT) * cls._TEXTURE_ROW_ALIGNMENT
+        return [
+            (
+                wgpu.TexelCopyBufferInfo(
+                    buffer=buffer,
+                    offset=info.offset + layer_pitch * layer + row_pitch * row,
+                    bytes_per_row=aligned_pitch,
+                    rows_per_image=1,
+                ),
+                (x, y + row, z + layer),
+                (width, 1, 1),
+            )
+            for layer in range(depth)
+            for row in range(height)
+        ]
 
     @staticmethod
     def _validate_texture_region(location: GPUTextureLocation, size: tuple[int, int, int]) -> None:

@@ -17,7 +17,6 @@ from .gpu_resource import (
 )
 
 if TYPE_CHECKING:
-    from .._dependencies import SDL
     from .gpu_device import GPUDevice
 
 
@@ -165,14 +164,6 @@ class GPUTransferBuffer(GPUResource):
             raise RuntimeError("GPU 전송 버퍼가 이미 해제되었습니다.")
 
         return self._handle
-
-    @property
-    def _native_handle(self) -> SDL.GPUTransferBuffer:
-        # SDL 버퍼를 요구하는 미이전 코드에 wgpu 버퍼가 전달되지 않도록 여기서 차단합니다.
-        if self._handle is None:
-            raise RuntimeError("GPU 전송 버퍼가 이미 해제되었습니다.")
-
-        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
 
     def _validate_range(self, offset: int, size: int) -> None:
         _validate_byte_range(self._options.size, offset, size, "전송 버퍼")

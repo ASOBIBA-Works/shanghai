@@ -7,16 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 import wgpu
 
-from .._dependencies import SDL
-from .._dependencies._sdl3_helpers import _get_sdl_error
-from .gpu_compute_pass import GPUComputePass, GPUStorageBufferReadWriteBinding
+from .gpu_binding_state import GPUBindingPool, GPUBindingState, GPUUniformStream
+from .gpu_compute_pass import GPUComputePass
 from .gpu_copy_pass import GPUCopyPass
 from .gpu_fence import GPUFence
 from .gpu_render_pass import GPUColorTargetOptions, GPUDepthStencilTargetOptions, GPURenderPass
+from .gpu_shader_binding import COMPUTE_READ_WRITE_GROUP
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
 
+    from .gpu_buffer import GPUBuffer
     from .gpu_pass_base import GPUPassBase
     from .gpu_types import GPUColor
 
@@ -24,15 +25,17 @@ if TYPE_CHECKING:
 class GPUCommandBuffer:
     """하나의 GPU 명령 버퍼에 패스를 순차 기록하고 제출합니다."""
 
-    def __init__(self, encoder: wgpu.GPUCommandEncoder, queue: wgpu.GPUQueue) -> None:
+    def __init__(self, encoder: wgpu.GPUCommandEncoder, queue: wgpu.GPUQueue, binding_pool: GPUBindingPool) -> None:
         """명령을 기록할 인코더와 제출 대상 큐로 초기화합니다.
 
         Args:
             encoder: 명령을 기록할 wgpu 명령 인코더
             queue: 기록한 명령을 제출할 wgpu 큐
+            binding_pool: 바인딩 레이아웃과 유니폼 메모리를 공유하는 풀
         """
         self._encoder: wgpu.GPUCommandEncoder | None = encoder
         self._queue: wgpu.GPUQueue = queue
+        self._uniforms: GPUUniformStream = GPUUniformStream(binding_pool)
         # 서로 다른 네이티브 패스 핸들 타입을 단일 활성 슬롯으로 추적합니다.
         self._active_pass: GPUPassBase[Any] | None = None
 
@@ -74,12 +77,12 @@ class GPUCommandBuffer:
     @contextmanager
     def compute_pass(
         self,
-        storage_buffers: Sequence[GPUStorageBufferReadWriteBinding] = (),
+        storage_buffers: Sequence[GPUBuffer] = (),
     ) -> Generator[GPUComputePass, None, None]:
         """with 블록 동안 유효한 컴퓨트 패스를 열고 종료 시 자동으로 닫습니다.
 
         Args:
-            storage_buffers: 컴퓨트 셰이더에서 읽고 쓸 저장 버퍼 바인딩 목록
+            storage_buffers: 컴퓨트 셰이더에서 읽고 쓸 저장 버퍼 목록, 순서가 슬롯 번호
 
         Yields:
             명령을 기록할 활성 컴퓨트 패스
@@ -121,9 +124,13 @@ class GPUCommandBuffer:
         encoder: wgpu.GPUCommandEncoder = self._require_idle()
         self._encoder = None
         try:
-            self._queue.submit([encoder.finish()])
+            commands: wgpu.GPUCommandBuffer = encoder.finish()
+            self._uniforms.flush(self._queue)
+            self._queue.submit([commands])
         except wgpu.GPUError as error:
             raise RuntimeError(f"GPU 명령 버퍼 제출에 실패했습니다. {error}") from error
+        finally:
+            self._uniforms.release()
 
     def submit_and_acquire_fence(self) -> GPUFence:
         """명령 버퍼를 제출하고 실행 완료를 추적할 펜스를 반환합니다.
@@ -132,19 +139,13 @@ class GPUCommandBuffer:
             제출된 작업의 완료 여부를 조회·대기할 GPU 펜스
 
         Raises:
-            RuntimeError: 활성 패스가 남아 있거나 이미 종료되었거나 펜스 획득에 실패한 경우
+            RuntimeError: 활성 패스가 남아 있거나 이미 종료되었거나 제출에 실패한 경우
 
         Note:
             반환된 펜스는 사용이 끝난 뒤 release()로 해제해야 합니다.
         """
-        self._require_idle()
-        command: SDL.GPUCommandBuffer = self._native_handle
-        self._encoder = None
-        handle: SDL.GPUFence | None = SDL.SubmitGPUCommandBufferAndAcquireFence(command)
-        if not handle:
-            raise RuntimeError(f"GPU 제출 펜스 획득에 실패했습니다. {_get_sdl_error()}")
-
-        return GPUFence(handle)
+        self.submit()
+        return GPUFence(self._queue.on_submitted_work_done_async())
 
     def cancel(self) -> None:
         """기록한 명령을 제출하지 않고 버립니다.
@@ -154,6 +155,7 @@ class GPUCommandBuffer:
         """
         self._require_idle()
         self._encoder = None
+        self._uniforms.release()
 
     def _begin_render_pass(
         self,
@@ -180,30 +182,22 @@ class GPUCommandBuffer:
         except wgpu.GPUError as error:
             raise RuntimeError(f"GPU 렌더 패스 시작에 실패했습니다. {error}") from error
 
-        render_pass: GPURenderPass = GPURenderPass(handle, self)
+        render_pass: GPURenderPass = GPURenderPass(handle, GPUBindingState(self._uniforms))
         self._active_pass = render_pass
         return render_pass
 
-    def _begin_compute_pass(
-        self,
-        storage_buffers: Sequence[GPUStorageBufferReadWriteBinding] = (),
-    ) -> GPUComputePass:
-        self._require_idle()
-        command: SDL.GPUCommandBuffer = self._native_handle
-        native_bindings: list[SDL.GPUStorageBufferReadWriteBinding] = [
-            SDL.GPUStorageBufferReadWriteBinding(buffer=binding.buffer._native_handle, cycle=binding.cycle)
-            for binding in storage_buffers
-        ]
-        native_array: object = (
-            (SDL.GPUStorageBufferReadWriteBinding * len(native_bindings))(*native_bindings) if native_bindings else None
-        )
-        handle: SDL.GPUComputePass | None = SDL.BeginGPUComputePass(
-            command, None, 0, native_array, len(native_bindings)
-        )
-        if not handle:
-            raise RuntimeError(f"GPU 컴퓨트 패스 시작에 실패했습니다. {_get_sdl_error()}")
+    def _begin_compute_pass(self, storage_buffers: Sequence[GPUBuffer] = ()) -> GPUComputePass:
+        encoder: wgpu.GPUCommandEncoder = self._require_idle()
+        bindings: GPUBindingState = GPUBindingState(self._uniforms)
+        for slot, buffer in enumerate(storage_buffers):
+            bindings.set_resource(COMPUTE_READ_WRITE_GROUP, slot, buffer._native_buffer)
 
-        compute_pass: GPUComputePass = GPUComputePass(handle, self)
+        try:
+            handle: wgpu.GPUComputePassEncoder = encoder.begin_compute_pass()
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 컴퓨트 패스 시작에 실패했습니다. {error}") from error
+
+        compute_pass: GPUComputePass = GPUComputePass(handle, bindings)
         self._active_pass = compute_pass
         return compute_pass
 
@@ -213,43 +207,12 @@ class GPUCommandBuffer:
         return copy_pass
 
     def _end_pass(self, gpu_pass: GPUPassBase[Any]) -> None:
-        if self._active_pass is not gpu_pass:
-            raise RuntimeError("현재 명령 버퍼에서 진행 중인 패스만 종료할 수 있습니다.")
+        assert self._active_pass is gpu_pass, "현재 명령 버퍼에서 진행 중인 패스만 종료할 수 있습니다."
 
         try:
             gpu_pass._end()
         finally:
             self._active_pass = None
-
-    def _push_vertex_uniform_data(self, slot: int, data: bytes) -> None:
-        command: SDL.GPUCommandBuffer = self._native_handle
-        if slot < 0:
-            raise ValueError("유니폼 슬롯 번호는 0 이상이어야 합니다.")
-
-        if not data:
-            raise ValueError("유니폼 데이터가 비어 있습니다.")
-
-        SDL.PushGPUVertexUniformData(command, slot, data, len(data))
-
-    def _push_fragment_uniform_data(self, slot: int, data: bytes) -> None:
-        command: SDL.GPUCommandBuffer = self._native_handle
-        if slot < 0:
-            raise ValueError("유니폼 슬롯 번호는 0 이상이어야 합니다.")
-
-        if not data:
-            raise ValueError("유니폼 데이터가 비어 있습니다.")
-
-        SDL.PushGPUFragmentUniformData(command, slot, data, len(data))
-
-    def _push_compute_uniform_data(self, slot: int, data: bytes) -> None:
-        command: SDL.GPUCommandBuffer = self._native_handle
-        if slot < 0:
-            raise ValueError("유니폼 슬롯 번호는 0 이상이어야 합니다.")
-
-        if not data:
-            raise ValueError("유니폼 데이터가 비어 있습니다.")
-
-        SDL.PushGPUComputeUniformData(command, slot, data, len(data))
 
     @property
     def _native_encoder(self) -> wgpu.GPUCommandEncoder:
@@ -257,14 +220,6 @@ class GPUCommandBuffer:
             raise RuntimeError("GPU 명령 버퍼가 이미 제출되거나 취소되었습니다.")
 
         return self._encoder
-
-    @property
-    def _native_handle(self) -> SDL.GPUCommandBuffer:
-        # SDL 명령 버퍼를 요구하는 미이전 코드에 wgpu 인코더가 전달되지 않도록 여기서 차단합니다.
-        if self._encoder is None:
-            raise RuntimeError("GPU 명령 버퍼가 이미 제출되거나 취소되었습니다.")
-
-        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
 
     def _require_idle(self) -> wgpu.GPUCommandEncoder:
         encoder: wgpu.GPUCommandEncoder = self._native_encoder

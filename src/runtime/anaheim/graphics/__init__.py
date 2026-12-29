@@ -2,7 +2,7 @@
 
 from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage
 from .gpu_command_buffer import GPUCommandBuffer
-from .gpu_compute_pass import GPUComputePass, GPUStorageBufferReadWriteBinding
+from .gpu_compute_pass import GPUComputePass
 from .gpu_compute_pipeline import GPUComputePipeline, GPUComputePipelineOptions
 from .gpu_copy_pass import (
     GPUBufferLocation,
@@ -34,7 +34,6 @@ from .gpu_target import GPUTarget
 from .gpu_texture import GPUTexture, GPUTextureOptions, GPUTextureType, GPUTextureUsage
 from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions, GPUTransferBufferUsage
 from .gpu_types import (
-    DEFAULT_SHADER_FORMATS,
     GPUBlendFactor,
     GPUBlendOp,
     GPUColor,
@@ -49,7 +48,6 @@ from .gpu_types import (
     GPURect,
     GPUSamplerAddressMode,
     GPUSamplerMipmapMode,
-    GPUShaderFormat,
     GPUStoreOp,
     GPUTextureFormat,
     GPUVertexElementFormat,
@@ -59,7 +57,6 @@ from .gpu_types import (
 from .render_subsystem import RenderSubsystem
 
 __all__ = [
-    "DEFAULT_SHADER_FORMATS",
     "GPUBlendFactor",
     "GPUBlendOp",
     "GPUBuffer",
@@ -102,10 +99,8 @@ __all__ = [
     "GPUSamplerMipmapMode",
     "GPUSamplerOptions",
     "GPUShader",
-    "GPUShaderFormat",
     "GPUShaderOptions",
     "GPUShaderStage",
-    "GPUStorageBufferReadWriteBinding",
     "GPUStoreOp",
     "GPUSwapChain",
     "GPUTarget",

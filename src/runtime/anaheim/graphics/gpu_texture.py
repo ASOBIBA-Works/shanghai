@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, IntFlag, auto
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 import wgpu
 
-from .._dependencies import SDL
 from .gpu_resource import GPUResource
-from .gpu_types import GPUTextureFormat, _enum_from_sdl, _enum_to_sdl
+from .gpu_types import GPUTextureFormat
 
 if TYPE_CHECKING:
     from .gpu_device import GPUDevice
@@ -34,25 +33,9 @@ class GPUTextureType(Enum):
     CUBE_ARRAY = auto()
     """큐브맵 텍스처 배열을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUTextureType:
-        return _enum_from_sdl(cls, _TEXTURE_TYPE_MAP, value, "텍스처 유형")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_TEXTURE_TYPE_MAP, self)
-
     def _to_wgpu(self) -> str:
         # wgpu에서 배열과 큐브맵은 2차원 텍스처이며 해석 방식은 뷰를 만들 때 지정합니다.
         return "3d" if self is GPUTextureType.TEXTURE_3D else "2d"
-
-
-_TEXTURE_TYPE_MAP: tuple[tuple[GPUTextureType, str], ...] = (
-    (GPUTextureType.TEXTURE_2D, "GPU_TEXTURETYPE_2D"),
-    (GPUTextureType.TEXTURE_2D_ARRAY, "GPU_TEXTURETYPE_2D_ARRAY"),
-    (GPUTextureType.TEXTURE_3D, "GPU_TEXTURETYPE_3D"),
-    (GPUTextureType.CUBE, "GPU_TEXTURETYPE_CUBE"),
-    (GPUTextureType.CUBE_ARRAY, "GPU_TEXTURETYPE_CUBE_ARRAY"),
-)
 
 
 class GPUTextureUsage(IntFlag):
@@ -75,39 +58,6 @@ class GPUTextureUsage(IntFlag):
 
     COMPUTE_STORAGE_WRITE = 1 << 5
     """컴퓨트 셰이더 읽기/쓰기 저장 텍스처 용도를 의미합니다."""
-
-    @classmethod
-    def _from_sdl(cls, mask: int) -> GPUTextureUsage:
-        result: GPUTextureUsage = cls(0)
-        mapping: tuple[tuple[str, GPUTextureUsage], ...] = (
-            ("GPU_TEXTUREUSAGE_SAMPLER", cls.SAMPLER),
-            ("GPU_TEXTUREUSAGE_COLOR_TARGET", cls.COLOR_TARGET),
-            ("GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET", cls.DEPTH_STENCIL_TARGET),
-            ("GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ", cls.GRAPHICS_STORAGE_READ),
-            ("GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ", cls.COMPUTE_STORAGE_READ),
-            ("GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE", cls.COMPUTE_STORAGE_WRITE),
-        )
-        for symbol, flag in mapping:
-            if mask & int(getattr(SDL, symbol)):
-                result |= flag
-
-        return result
-
-    def _to_sdl(self) -> int:
-        result: int = 0
-        mapping: tuple[tuple[GPUTextureUsage, str], ...] = (
-            (GPUTextureUsage.SAMPLER, "GPU_TEXTUREUSAGE_SAMPLER"),
-            (GPUTextureUsage.COLOR_TARGET, "GPU_TEXTUREUSAGE_COLOR_TARGET"),
-            (GPUTextureUsage.DEPTH_STENCIL_TARGET, "GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET"),
-            (GPUTextureUsage.GRAPHICS_STORAGE_READ, "GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ"),
-            (GPUTextureUsage.COMPUTE_STORAGE_READ, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ"),
-            (GPUTextureUsage.COMPUTE_STORAGE_WRITE, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE"),
-        )
-        for flag, symbol in mapping:
-            if self & flag:
-                result |= int(getattr(SDL, symbol))
-
-        return result
 
     def _to_wgpu(self) -> int:
         # 복사 용도를 따로 선언하지 않는 공개 API에서도 복사 패스를 쓸 수 있도록 항상 허용합니다.
@@ -157,6 +107,19 @@ class GPUTextureOptions:
 class GPUTexture(GPUResource):
     """GPU 장치에 생성된 텍스처의 수명과 메타데이터를 관리합니다."""
 
+    _VIEW_DIMENSIONS: ClassVar[dict[GPUTextureType, str]] = {
+        GPUTextureType.TEXTURE_2D: "2d",
+        GPUTextureType.TEXTURE_2D_ARRAY: "2d-array",
+        GPUTextureType.TEXTURE_3D: "3d",
+        GPUTextureType.CUBE: "cube",
+        GPUTextureType.CUBE_ARRAY: "cube-array",
+    }
+
+    _DEPTH_VIEW_FORMATS: ClassVar[dict[GPUTextureFormat, GPUTextureFormat]] = {
+        GPUTextureFormat.D24_UNORM_S8_UINT: GPUTextureFormat.D24_UNORM,
+        GPUTextureFormat.D32_FLOAT_S8_UINT: GPUTextureFormat.D32_FLOAT,
+    }
+
     def __init__(self, handle: wgpu.GPUTexture, options: GPUTextureOptions) -> None:
         """생성된 네이티브 텍스처 핸들을 감싸 초기화합니다.
 
@@ -165,6 +128,7 @@ class GPUTexture(GPUResource):
             options: 유형·크기·픽셀 형식·용도·밉맵·레이어/깊이 옵션
         """
         self._handle: wgpu.GPUTexture | None = handle
+        self._sampled_view: wgpu.GPUTextureView | None = None
         self._options: GPUTextureOptions = options
 
     @property
@@ -246,6 +210,7 @@ class GPUTexture(GPUResource):
 
         handle.destroy()
         self._handle = None
+        self._sampled_view = None
 
     @property
     def _native_texture(self) -> wgpu.GPUTexture:
@@ -255,9 +220,19 @@ class GPUTexture(GPUResource):
         return self._handle
 
     @property
-    def _native_handle(self) -> SDL.GPUTexture:
-        # SDL 텍스처를 요구하는 미이전 코드에 wgpu 텍스처가 전달되지 않도록 여기서 차단합니다.
-        if self._handle is None:
-            raise RuntimeError("GPU 텍스처가 이미 해제되었습니다.")
+    def _native_sampled_view(self) -> wgpu.GPUTextureView:
+        texture: wgpu.GPUTexture = self._native_texture
+        if self._sampled_view is None:
+            texture_format: GPUTextureFormat = self._options.texture_format
+            # 셰이더는 깊이와 스텐실을 한 뷰로 함께 읽을 수 없으므로 깊이만 노출합니다.
+            view_format: GPUTextureFormat = self._DEPTH_VIEW_FORMATS.get(texture_format, texture_format)
+            try:
+                self._sampled_view = texture.create_view(
+                    format=view_format._to_wgpu(),
+                    dimension=self._VIEW_DIMENSIONS[self._options.texture_type],
+                    aspect="depth-only" if texture_format.has_stencil else "all",
+                )
+            except wgpu.GPUError as error:
+                raise RuntimeError(f"GPU 텍스처 뷰 생성에 실패했습니다. {error}") from error
 
-        raise NotImplementedError("아직 wgpu로 이전되지 않은 GPU 기능입니다.")
+        return self._sampled_view

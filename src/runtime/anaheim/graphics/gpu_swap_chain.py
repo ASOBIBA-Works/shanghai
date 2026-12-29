@@ -43,7 +43,6 @@ class GPUSwapChain(GPUResource):
         self._display: Display = display
         self._context: wgpu.GPUCanvasContext | None = context
         self._color_format: GPUTextureFormat = color_format
-        # WebGPU 표준이 모든 장치에서 렌더 타깃 사용을 보장하는 형식이라 지원 여부를 조회하지 않습니다.
         self._depth_format: GPUTextureFormat = GPUTextureFormat.D32_FLOAT
         self._depth_texture: GPUTexture | None = None
 
@@ -74,6 +73,7 @@ class GPUSwapChain(GPUResource):
 
         Note:
             획득한 타깃에 그린 명령을 제출한 뒤 present()를 호출해야 화면에 표시됩니다.
+            표시하지 않은 타깃은 다음 호출에서 다시 반환되므로, 이전 내용을 지우고 그려야 합니다.
         """
         context: wgpu.GPUCanvasContext = self._native_context
         width, height = self._display.pixel_size

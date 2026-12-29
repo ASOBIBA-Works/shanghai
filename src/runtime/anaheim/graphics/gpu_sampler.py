@@ -1,15 +1,16 @@
-"""SDL3 GPU 샘플러 리소스와 생성 옵션을 정의합니다."""
+"""GPU 샘플러 리소스와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
-from .._dependencies import SDL
 from .gpu_resource import GPUResource
 from .gpu_types import GPUFilter, GPUSamplerAddressMode, GPUSamplerMipmapMode
 
 if TYPE_CHECKING:
+    import wgpu
+
     from .gpu_device import GPUDevice
 
 
@@ -39,13 +40,13 @@ class GPUSamplerOptions:
 class GPUSampler(GPUResource):
     """셰이더 텍스처 샘플링에 사용하는 GPU 샘플러 핸들을 관리합니다."""
 
-    def __init__(self, handle: SDL.GPUSampler) -> None:
+    def __init__(self, handle: wgpu.GPUSampler) -> None:
         """생성된 네이티브 샘플러 핸들을 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 샘플러 네이티브 핸들
+            handle: 소유할 wgpu 샘플러
         """
-        self._handle: SDL.GPUSampler | None = handle
+        self._handle: wgpu.GPUSampler | None = handle
 
     @property
     @override
@@ -63,15 +64,11 @@ class GPUSampler(GPUResource):
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
         """
-        handle: SDL.GPUSampler | None = self._handle
-        if handle is None:
-            return
-
-        SDL.ReleaseGPUSampler(device._native_handle, handle)
+        # wgpu 샘플러에는 destroy()가 없어 참조를 놓으면 네이티브 샘플러가 해제됩니다.
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUSampler:
+    def _native_sampler(self) -> wgpu.GPUSampler:
         if self._handle is None:
             raise RuntimeError("GPU 샘플러가 이미 해제되었습니다.")
 

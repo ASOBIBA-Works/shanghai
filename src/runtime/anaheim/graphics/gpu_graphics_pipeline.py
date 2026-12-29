@@ -1,11 +1,10 @@
-"""SDL3 GPU 그래픽스 파이프라인 상태 객체와 생성 옵션을 정의합니다."""
+"""GPU 그래픽스 파이프라인 상태 객체와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, override
 
-from .._dependencies import SDL
 from .gpu_resource import GPUResource
 from .gpu_types import (
     GPUBlendFactor,
@@ -14,6 +13,7 @@ from .gpu_types import (
     GPUCullMode,
     GPUFillMode,
     GPUFrontFace,
+    GPUIndexElementSize,
     GPUPrimitiveTopology,
     GPUTextureFormat,
     GPUVertexElementFormat,
@@ -21,6 +21,9 @@ from .gpu_types import (
 )
 
 if TYPE_CHECKING:
+    import wgpu
+
+    from .gpu_binding_state import GPUPipelineBindingLayout
     from .gpu_device import GPUDevice
     from .gpu_shader import GPUShader
 
@@ -37,9 +40,6 @@ class GPUVertexBufferDescription:
 
     input_rate: GPUVertexInputRate = GPUVertexInputRate.VERTEX
     """버퍼 데이터 갱신 주기."""
-
-    instance_step_rate: int = 0
-    """인스턴스 단위 갱신 시 증가 주기."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +109,7 @@ class GPURasterizerState:
     front_face: GPUFrontFace = GPUFrontFace.COUNTER_CLOCKWISE
     """앞면 감기 방향."""
 
-    depth_bias_constant_factor: float = 0.0
+    depth_bias_constant_factor: int = 0
     """상수 깊이 바이어스 계수."""
 
     depth_bias_clamp: float = 0.0
@@ -164,6 +164,9 @@ class GPUGraphicsPipelineOptions:
     primitive_topology: GPUPrimitiveTopology = GPUPrimitiveTopology.TRIANGLE_LIST
     """도형 조립 방식."""
 
+    strip_index_element_size: GPUIndexElementSize | None = None
+    """띠 형태의 도형을 인덱스로 그릴 때 사용할 인덱스 원소 크기, 인덱스를 사용하지 않으면 None."""
+
     rasterizer_state: GPURasterizerState = field(default_factory=GPURasterizerState)
     """래스터화 설정."""
 
@@ -175,15 +178,17 @@ class GPUGraphicsPipelineOptions:
 
 
 class GPUGraphicsPipeline(GPUResource):
-    """생성된 SDL3 GPU 그래픽스 파이프라인 상태 객체를 관리합니다."""
+    """생성된 GPU 그래픽스 파이프라인 상태 객체를 관리합니다."""
 
-    def __init__(self, handle: SDL.GPUGraphicsPipeline) -> None:
+    def __init__(self, handle: wgpu.GPURenderPipeline, binding_layout: GPUPipelineBindingLayout) -> None:
         """생성된 네이티브 그래픽스 파이프라인 핸들을 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 그래픽스 파이프라인 네이티브 핸들
+            handle: 소유할 wgpu 렌더 파이프라인
+            binding_layout: 셰이더가 사용하는 리소스 바인딩 배치
         """
-        self._handle: SDL.GPUGraphicsPipeline | None = handle
+        self._handle: wgpu.GPURenderPipeline | None = handle
+        self._binding_layout: GPUPipelineBindingLayout = binding_layout
 
     @property
     @override
@@ -200,17 +205,13 @@ class GPUGraphicsPipeline(GPUResource):
 
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
-            해당 파이프라인을 바인딩한 명령 버퍼가 실행 중이면 완료 후 호출해야 합니다.
+            이미 기록한 명령은 해당 파이프라인을 해제해도 영향을 받지 않습니다.
         """
-        handle: SDL.GPUGraphicsPipeline | None = self._handle
-        if handle is None:
-            return
-
-        SDL.ReleaseGPUGraphicsPipeline(device._native_handle, handle)
+        # wgpu 파이프라인에는 destroy()가 없어 참조를 놓으면 네이티브 파이프라인이 해제됩니다.
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUGraphicsPipeline:
+    def _native_pipeline(self) -> wgpu.GPURenderPipeline:
         if self._handle is None:
             raise RuntimeError("GPU 그래픽스 파이프라인이 이미 해제되었습니다.")
 

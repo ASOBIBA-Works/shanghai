@@ -3,31 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum, IntFlag, auto
-from typing import Final
-
-from .._dependencies import SDL
-
-
-def _enum_from_sdl[TEnum: Enum](
-    enum_type: type[TEnum],
-    mapping: tuple[tuple[TEnum, str], ...],
-    value: int,
-    label: str,
-) -> TEnum:
-    for member, symbol in mapping:
-        if value == int(getattr(SDL, symbol)):
-            return member
-
-    raise ValueError(f"지원하지 않는 SDL3 {label} 값입니다: {value}")
-
-
-def _enum_to_sdl[TEnum: Enum](mapping: tuple[tuple[TEnum, str], ...], member: TEnum) -> int:
-    for candidate, symbol in mapping:
-        if candidate is member:
-            return int(getattr(SDL, symbol))
-
-    raise ValueError(f"매핑되지 않은 열거형 값입니다: {member}")
+from enum import Enum, auto
 
 
 def _enum_to_wgpu[TEnum: Enum](mapping: dict[TEnum, str], member: TEnum) -> str:
@@ -36,61 +12,6 @@ def _enum_to_wgpu[TEnum: Enum](mapping: dict[TEnum, str], member: TEnum) -> str:
         raise ValueError(f"wgpu에서 지원하지 않는 열거형 값입니다: {member}")
 
     return value
-
-
-class GPUShaderFormat(IntFlag):
-    """GPU 장치가 지원하는 셰이더 바이트코드 형식을 정의합니다."""
-
-    INVALID = 0
-    """유효하지 않은 셰이더 형식을 의미합니다."""
-
-    PRIVATE = 1 << 0
-    """백엔드 전용 비공개 셰이더 형식을 의미합니다."""
-
-    SPIRV = 1 << 1
-    """Vulkan용 SPIR-V 바이트코드를 의미합니다."""
-
-    DXBC = 1 << 2
-    """Direct3D 11/12용 DXBC 바이트코드를 의미합니다."""
-
-    DXIL = 1 << 3
-    """Direct3D 12용 DXIL 바이트코드를 의미합니다."""
-
-    MSL = 1 << 4
-    """Metal 셰이딩 언어 소스를 의미합니다."""
-
-    METALLIB = 1 << 5
-    """사전 컴파일된 Metal 라이브러리를 의미합니다."""
-
-    @classmethod
-    def _from_sdl(cls, mask: int) -> GPUShaderFormat:
-        result: GPUShaderFormat = cls.INVALID
-        for flag, symbol in _SHADER_FORMAT_MAP:
-            if mask & int(getattr(SDL, symbol)):
-                result |= flag
-
-        return result
-
-    def _to_sdl(self) -> int:
-        result: int = 0
-        for flag, symbol in _SHADER_FORMAT_MAP:
-            if self & flag:
-                result |= int(getattr(SDL, symbol))
-
-        return result
-
-
-_SHADER_FORMAT_MAP: tuple[tuple[GPUShaderFormat, str], ...] = (
-    (GPUShaderFormat.PRIVATE, "GPU_SHADERFORMAT_PRIVATE"),
-    (GPUShaderFormat.SPIRV, "GPU_SHADERFORMAT_SPIRV"),
-    (GPUShaderFormat.DXBC, "GPU_SHADERFORMAT_DXBC"),
-    (GPUShaderFormat.DXIL, "GPU_SHADERFORMAT_DXIL"),
-    (GPUShaderFormat.MSL, "GPU_SHADERFORMAT_MSL"),
-    (GPUShaderFormat.METALLIB, "GPU_SHADERFORMAT_METALLIB"),
-)
-
-DEFAULT_SHADER_FORMATS: Final[GPUShaderFormat] = GPUShaderFormat.SPIRV | GPUShaderFormat.DXIL | GPUShaderFormat.MSL
-"""플랫폼 기본 셰이더 형식 조합."""
 
 
 class GPUTextureFormat(Enum):
@@ -142,12 +63,13 @@ class GPUTextureFormat(Enum):
         """스텐실 성분을 포함하는 픽셀 형식인지 반환합니다."""
         return self in (GPUTextureFormat.D24_UNORM_S8_UINT, GPUTextureFormat.D32_FLOAT_S8_UINT)
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUTextureFormat:
-        return _enum_from_sdl(cls, _TEXTURE_FORMAT_MAP, value, "텍스처 형식")
+    @property
+    def _transfer_pixel_size(self) -> int:
+        size: int | None = _TRANSFER_PIXEL_SIZES.get(self)
+        if size is None:
+            raise ValueError(f"버퍼와 주고받을 수 없는 텍스처 형식입니다: {self.name}")
 
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_TEXTURE_FORMAT_MAP, self)
+        return size
 
     @classmethod
     def _from_wgpu(cls, value: str) -> GPUTextureFormat:
@@ -161,19 +83,6 @@ class GPUTextureFormat(Enum):
         return _enum_to_wgpu(_WGPU_TEXTURE_FORMATS, self)
 
 
-_TEXTURE_FORMAT_MAP: tuple[tuple[GPUTextureFormat, str], ...] = (
-    (GPUTextureFormat.INVALID, "GPU_TEXTUREFORMAT_INVALID"),
-    (GPUTextureFormat.R8G8B8A8_UNORM, "GPU_TEXTUREFORMAT_R8G8B8A8_UNORM"),
-    (GPUTextureFormat.B8G8R8A8_UNORM, "GPU_TEXTUREFORMAT_B8G8R8A8_UNORM"),
-    (GPUTextureFormat.R8G8B8A8_UNORM_SRGB, "GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB"),
-    (GPUTextureFormat.B8G8R8A8_UNORM_SRGB, "GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB"),
-    (GPUTextureFormat.D16_UNORM, "GPU_TEXTUREFORMAT_D16_UNORM"),
-    (GPUTextureFormat.D24_UNORM, "GPU_TEXTUREFORMAT_D24_UNORM"),
-    (GPUTextureFormat.D32_FLOAT, "GPU_TEXTUREFORMAT_D32_FLOAT"),
-    (GPUTextureFormat.D24_UNORM_S8_UINT, "GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT"),
-    (GPUTextureFormat.D32_FLOAT_S8_UINT, "GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT"),
-)
-
 _WGPU_TEXTURE_FORMATS: dict[GPUTextureFormat, str] = {
     GPUTextureFormat.R8G8B8A8_UNORM: "rgba8unorm",
     GPUTextureFormat.B8G8R8A8_UNORM: "bgra8unorm",
@@ -184,6 +93,16 @@ _WGPU_TEXTURE_FORMATS: dict[GPUTextureFormat, str] = {
     GPUTextureFormat.D32_FLOAT: "depth32float",
     GPUTextureFormat.D24_UNORM_S8_UINT: "depth24plus-stencil8",
     GPUTextureFormat.D32_FLOAT_S8_UINT: "depth32float-stencil8",
+}
+
+# 내부 메모리 배치가 정해지지 않은 24비트 깊이와 스텐실 혼합 형식은 wgpu에서 버퍼로 복사할 수 없습니다.
+_TRANSFER_PIXEL_SIZES: dict[GPUTextureFormat, int] = {
+    GPUTextureFormat.R8G8B8A8_UNORM: 4,
+    GPUTextureFormat.B8G8R8A8_UNORM: 4,
+    GPUTextureFormat.R8G8B8A8_UNORM_SRGB: 4,
+    GPUTextureFormat.B8G8R8A8_UNORM_SRGB: 4,
+    GPUTextureFormat.D16_UNORM: 2,
+    GPUTextureFormat.D32_FLOAT: 4,
 }
 
 
@@ -205,21 +124,17 @@ class GPUPrimitiveTopology(Enum):
     POINT_LIST = auto()
     """각 정점을 독립된 점으로 그림을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUPrimitiveTopology:
-        return _enum_from_sdl(cls, _PRIMITIVE_TOPOLOGY_MAP, value, "프리미티브 토폴로지")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_PRIMITIVE_TOPOLOGY_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_PRIMITIVE_TOPOLOGY_MAP, self)
 
 
-_PRIMITIVE_TOPOLOGY_MAP: tuple[tuple[GPUPrimitiveTopology, str], ...] = (
-    (GPUPrimitiveTopology.TRIANGLE_LIST, "GPU_PRIMITIVETYPE_TRIANGLELIST"),
-    (GPUPrimitiveTopology.TRIANGLE_STRIP, "GPU_PRIMITIVETYPE_TRIANGLESTRIP"),
-    (GPUPrimitiveTopology.LINE_LIST, "GPU_PRIMITIVETYPE_LINELIST"),
-    (GPUPrimitiveTopology.LINE_STRIP, "GPU_PRIMITIVETYPE_LINESTRIP"),
-    (GPUPrimitiveTopology.POINT_LIST, "GPU_PRIMITIVETYPE_POINTLIST"),
-)
+_PRIMITIVE_TOPOLOGY_MAP: dict[GPUPrimitiveTopology, str] = {
+    GPUPrimitiveTopology.TRIANGLE_LIST: "triangle-list",
+    GPUPrimitiveTopology.TRIANGLE_STRIP: "triangle-strip",
+    GPUPrimitiveTopology.LINE_LIST: "line-list",
+    GPUPrimitiveTopology.LINE_STRIP: "line-strip",
+    GPUPrimitiveTopology.POINT_LIST: "point-list",
+}
 
 
 class GPUFillMode(Enum):
@@ -231,18 +146,14 @@ class GPUFillMode(Enum):
     LINE = auto()
     """삼각형 외곽선을 와이어프레임으로 그림을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUFillMode:
-        return _enum_from_sdl(cls, _FILL_MODE_MAP, value, "채움 모드")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_FILL_MODE_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_FILL_MODE_MAP, self)
 
 
-_FILL_MODE_MAP: tuple[tuple[GPUFillMode, str], ...] = (
-    (GPUFillMode.FILL, "GPU_FILLMODE_FILL"),
-    (GPUFillMode.LINE, "GPU_FILLMODE_LINE"),
-)
+_FILL_MODE_MAP: dict[GPUFillMode, str] = {
+    GPUFillMode.FILL: "Fill",
+    GPUFillMode.LINE: "Line",
+}
 
 
 class GPUCullMode(Enum):
@@ -257,19 +168,15 @@ class GPUCullMode(Enum):
     BACK = auto()
     """뒷면을 제거함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUCullMode:
-        return _enum_from_sdl(cls, _CULL_MODE_MAP, value, "컬링 모드")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_CULL_MODE_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_CULL_MODE_MAP, self)
 
 
-_CULL_MODE_MAP: tuple[tuple[GPUCullMode, str], ...] = (
-    (GPUCullMode.NONE, "GPU_CULLMODE_NONE"),
-    (GPUCullMode.FRONT, "GPU_CULLMODE_FRONT"),
-    (GPUCullMode.BACK, "GPU_CULLMODE_BACK"),
-)
+_CULL_MODE_MAP: dict[GPUCullMode, str] = {
+    GPUCullMode.NONE: "none",
+    GPUCullMode.FRONT: "front",
+    GPUCullMode.BACK: "back",
+}
 
 
 class GPUFrontFace(Enum):
@@ -281,18 +188,14 @@ class GPUFrontFace(Enum):
     CLOCKWISE = auto()
     """시계 방향을 앞면으로 간주함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUFrontFace:
-        return _enum_from_sdl(cls, _FRONT_FACE_MAP, value, "앞면 감기 방향")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_FRONT_FACE_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_FRONT_FACE_MAP, self)
 
 
-_FRONT_FACE_MAP: tuple[tuple[GPUFrontFace, str], ...] = (
-    (GPUFrontFace.COUNTER_CLOCKWISE, "GPU_FRONTFACE_COUNTER_CLOCKWISE"),
-    (GPUFrontFace.CLOCKWISE, "GPU_FRONTFACE_CLOCKWISE"),
-)
+_FRONT_FACE_MAP: dict[GPUFrontFace, str] = {
+    GPUFrontFace.COUNTER_CLOCKWISE: "ccw",
+    GPUFrontFace.CLOCKWISE: "cw",
+}
 
 
 class GPUCompareOp(Enum):
@@ -325,25 +228,20 @@ class GPUCompareOp(Enum):
     ALWAYS = auto()
     """항상 통과함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUCompareOp:
-        return _enum_from_sdl(cls, _COMPARE_OP_MAP, value, "비교 연산")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_COMPARE_OP_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_COMPARE_OP_MAP, self)
 
 
-_COMPARE_OP_MAP: tuple[tuple[GPUCompareOp, str], ...] = (
-    (GPUCompareOp.INVALID, "GPU_COMPAREOP_INVALID"),
-    (GPUCompareOp.NEVER, "GPU_COMPAREOP_NEVER"),
-    (GPUCompareOp.LESS, "GPU_COMPAREOP_LESS"),
-    (GPUCompareOp.EQUAL, "GPU_COMPAREOP_EQUAL"),
-    (GPUCompareOp.LESS_OR_EQUAL, "GPU_COMPAREOP_LESS_OR_EQUAL"),
-    (GPUCompareOp.GREATER, "GPU_COMPAREOP_GREATER"),
-    (GPUCompareOp.NOT_EQUAL, "GPU_COMPAREOP_NOT_EQUAL"),
-    (GPUCompareOp.GREATER_OR_EQUAL, "GPU_COMPAREOP_GREATER_OR_EQUAL"),
-    (GPUCompareOp.ALWAYS, "GPU_COMPAREOP_ALWAYS"),
-)
+_COMPARE_OP_MAP: dict[GPUCompareOp, str] = {
+    GPUCompareOp.NEVER: "never",
+    GPUCompareOp.LESS: "less",
+    GPUCompareOp.EQUAL: "equal",
+    GPUCompareOp.LESS_OR_EQUAL: "less-equal",
+    GPUCompareOp.GREATER: "greater",
+    GPUCompareOp.NOT_EQUAL: "not-equal",
+    GPUCompareOp.GREATER_OR_EQUAL: "greater-equal",
+    GPUCompareOp.ALWAYS: "always",
+}
 
 
 class GPUBlendFactor(Enum):
@@ -379,26 +277,22 @@ class GPUBlendFactor(Enum):
     ONE_MINUS_DST_ALPHA = auto()
     """1에서 대상 알파를 뺀 계수를 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUBlendFactor:
-        return _enum_from_sdl(cls, _BLEND_FACTOR_MAP, value, "블렌드 계수")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_BLEND_FACTOR_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_BLEND_FACTOR_MAP, self)
 
 
-_BLEND_FACTOR_MAP: tuple[tuple[GPUBlendFactor, str], ...] = (
-    (GPUBlendFactor.ZERO, "GPU_BLENDFACTOR_ZERO"),
-    (GPUBlendFactor.ONE, "GPU_BLENDFACTOR_ONE"),
-    (GPUBlendFactor.SRC_COLOR, "GPU_BLENDFACTOR_SRC_COLOR"),
-    (GPUBlendFactor.ONE_MINUS_SRC_COLOR, "GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR"),
-    (GPUBlendFactor.DST_COLOR, "GPU_BLENDFACTOR_DST_COLOR"),
-    (GPUBlendFactor.ONE_MINUS_DST_COLOR, "GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR"),
-    (GPUBlendFactor.SRC_ALPHA, "GPU_BLENDFACTOR_SRC_ALPHA"),
-    (GPUBlendFactor.ONE_MINUS_SRC_ALPHA, "GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA"),
-    (GPUBlendFactor.DST_ALPHA, "GPU_BLENDFACTOR_DST_ALPHA"),
-    (GPUBlendFactor.ONE_MINUS_DST_ALPHA, "GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA"),
-)
+_BLEND_FACTOR_MAP: dict[GPUBlendFactor, str] = {
+    GPUBlendFactor.ZERO: "zero",
+    GPUBlendFactor.ONE: "one",
+    GPUBlendFactor.SRC_COLOR: "src",
+    GPUBlendFactor.ONE_MINUS_SRC_COLOR: "one-minus-src",
+    GPUBlendFactor.DST_COLOR: "dst",
+    GPUBlendFactor.ONE_MINUS_DST_COLOR: "one-minus-dst",
+    GPUBlendFactor.SRC_ALPHA: "src-alpha",
+    GPUBlendFactor.ONE_MINUS_SRC_ALPHA: "one-minus-src-alpha",
+    GPUBlendFactor.DST_ALPHA: "dst-alpha",
+    GPUBlendFactor.ONE_MINUS_DST_ALPHA: "one-minus-dst-alpha",
+}
 
 
 class GPUBlendOp(Enum):
@@ -419,21 +313,17 @@ class GPUBlendOp(Enum):
     MAX = auto()
     """두 값 중 최댓값을 취함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUBlendOp:
-        return _enum_from_sdl(cls, _BLEND_OP_MAP, value, "블렌드 연산")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_BLEND_OP_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_BLEND_OP_MAP, self)
 
 
-_BLEND_OP_MAP: tuple[tuple[GPUBlendOp, str], ...] = (
-    (GPUBlendOp.ADD, "GPU_BLENDOP_ADD"),
-    (GPUBlendOp.SUBTRACT, "GPU_BLENDOP_SUBTRACT"),
-    (GPUBlendOp.REVERSE_SUBTRACT, "GPU_BLENDOP_REVERSE_SUBTRACT"),
-    (GPUBlendOp.MIN, "GPU_BLENDOP_MIN"),
-    (GPUBlendOp.MAX, "GPU_BLENDOP_MAX"),
-)
+_BLEND_OP_MAP: dict[GPUBlendOp, str] = {
+    GPUBlendOp.ADD: "add",
+    GPUBlendOp.SUBTRACT: "subtract",
+    GPUBlendOp.REVERSE_SUBTRACT: "reverse-subtract",
+    GPUBlendOp.MIN: "min",
+    GPUBlendOp.MAX: "max",
+}
 
 
 class GPUVertexElementFormat(Enum):
@@ -466,21 +356,17 @@ class GPUVertexElementFormat(Enum):
         }
         return sizes[self]
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUVertexElementFormat:
-        return _enum_from_sdl(cls, _VERTEX_ELEMENT_FORMAT_MAP, value, "정점 속성 형식")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_VERTEX_ELEMENT_FORMAT_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_VERTEX_ELEMENT_FORMAT_MAP, self)
 
 
-_VERTEX_ELEMENT_FORMAT_MAP: tuple[tuple[GPUVertexElementFormat, str], ...] = (
-    (GPUVertexElementFormat.FLOAT, "GPU_VERTEXELEMENTFORMAT_FLOAT"),
-    (GPUVertexElementFormat.FLOAT2, "GPU_VERTEXELEMENTFORMAT_FLOAT2"),
-    (GPUVertexElementFormat.FLOAT3, "GPU_VERTEXELEMENTFORMAT_FLOAT3"),
-    (GPUVertexElementFormat.FLOAT4, "GPU_VERTEXELEMENTFORMAT_FLOAT4"),
-    (GPUVertexElementFormat.UBYTE4_NORM, "GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM"),
-)
+_VERTEX_ELEMENT_FORMAT_MAP: dict[GPUVertexElementFormat, str] = {
+    GPUVertexElementFormat.FLOAT: "float32",
+    GPUVertexElementFormat.FLOAT2: "float32x2",
+    GPUVertexElementFormat.FLOAT3: "float32x3",
+    GPUVertexElementFormat.FLOAT4: "float32x4",
+    GPUVertexElementFormat.UBYTE4_NORM: "unorm8x4",
+}
 
 
 class GPUVertexInputRate(Enum):
@@ -492,18 +378,14 @@ class GPUVertexInputRate(Enum):
     INSTANCE = auto()
     """인스턴스마다 다음 데이터를 읽음을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUVertexInputRate:
-        return _enum_from_sdl(cls, _VERTEX_INPUT_RATE_MAP, value, "정점 입력 주기")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_VERTEX_INPUT_RATE_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_VERTEX_INPUT_RATE_MAP, self)
 
 
-_VERTEX_INPUT_RATE_MAP: tuple[tuple[GPUVertexInputRate, str], ...] = (
-    (GPUVertexInputRate.VERTEX, "GPU_VERTEXINPUTRATE_VERTEX"),
-    (GPUVertexInputRate.INSTANCE, "GPU_VERTEXINPUTRATE_INSTANCE"),
-)
+_VERTEX_INPUT_RATE_MAP: dict[GPUVertexInputRate, str] = {
+    GPUVertexInputRate.VERTEX: "vertex",
+    GPUVertexInputRate.INSTANCE: "instance",
+}
 
 
 class GPUIndexElementSize(Enum):
@@ -539,18 +421,14 @@ class GPUFilter(Enum):
     LINEAR = auto()
     """주변 텍셀을 선형 보간함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUFilter:
-        return _enum_from_sdl(cls, _FILTER_MAP, value, "필터링 모드")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_FILTER_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_FILTER_MAP, self)
 
 
-_FILTER_MAP: tuple[tuple[GPUFilter, str], ...] = (
-    (GPUFilter.NEAREST, "GPU_FILTER_NEAREST"),
-    (GPUFilter.LINEAR, "GPU_FILTER_LINEAR"),
-)
+_FILTER_MAP: dict[GPUFilter, str] = {
+    GPUFilter.NEAREST: "nearest",
+    GPUFilter.LINEAR: "linear",
+}
 
 
 class GPUSamplerMipmapMode(Enum):
@@ -562,18 +440,14 @@ class GPUSamplerMipmapMode(Enum):
     LINEAR = auto()
     """인접한 두 밉맵 레벨을 선형 보간함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUSamplerMipmapMode:
-        return _enum_from_sdl(cls, _SAMPLER_MIPMAP_MODE_MAP, value, "밉맵 모드")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_SAMPLER_MIPMAP_MODE_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_SAMPLER_MIPMAP_MODE_MAP, self)
 
 
-_SAMPLER_MIPMAP_MODE_MAP: tuple[tuple[GPUSamplerMipmapMode, str], ...] = (
-    (GPUSamplerMipmapMode.NEAREST, "GPU_SAMPLERMIPMAPMODE_NEAREST"),
-    (GPUSamplerMipmapMode.LINEAR, "GPU_SAMPLERMIPMAPMODE_LINEAR"),
-)
+_SAMPLER_MIPMAP_MODE_MAP: dict[GPUSamplerMipmapMode, str] = {
+    GPUSamplerMipmapMode.NEAREST: "nearest",
+    GPUSamplerMipmapMode.LINEAR: "linear",
+}
 
 
 class GPUSamplerAddressMode(Enum):
@@ -588,19 +462,15 @@ class GPUSamplerAddressMode(Enum):
     CLAMP_TO_EDGE = auto()
     """가장자리 텍셀 색상으로 고정함을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUSamplerAddressMode:
-        return _enum_from_sdl(cls, _SAMPLER_ADDRESS_MODE_MAP, value, "샘플러 주소 모드")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_SAMPLER_ADDRESS_MODE_MAP, self)
+    def _to_wgpu(self) -> str:
+        return _enum_to_wgpu(_SAMPLER_ADDRESS_MODE_MAP, self)
 
 
-_SAMPLER_ADDRESS_MODE_MAP: tuple[tuple[GPUSamplerAddressMode, str], ...] = (
-    (GPUSamplerAddressMode.REPEAT, "GPU_SAMPLERADDRESSMODE_REPEAT"),
-    (GPUSamplerAddressMode.MIRRORED_REPEAT, "GPU_SAMPLERADDRESSMODE_MIRRORED_REPEAT"),
-    (GPUSamplerAddressMode.CLAMP_TO_EDGE, "GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE"),
-)
+_SAMPLER_ADDRESS_MODE_MAP: dict[GPUSamplerAddressMode, str] = {
+    GPUSamplerAddressMode.REPEAT: "repeat",
+    GPUSamplerAddressMode.MIRRORED_REPEAT: "mirror-repeat",
+    GPUSamplerAddressMode.CLAMP_TO_EDGE: "clamp-to-edge",
+}
 
 
 class GPULoadOp(Enum):
