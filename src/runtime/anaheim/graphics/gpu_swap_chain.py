@@ -47,6 +47,11 @@ class GPUSwapChain(GPUResource):
         self._depth_texture: GPUTexture | None = None
 
     @property
+    def display(self) -> Display:
+        """렌더링 결과를 표시하는 창을 반환합니다."""
+        return self._display
+
+    @property
     def color_format(self) -> GPUTextureFormat:
         """스왑 체인 컬러 텍스처의 픽셀 형식을 반환합니다."""
         return self._color_format

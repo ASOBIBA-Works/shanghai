@@ -11,7 +11,7 @@ from wgpu.backends.wgpu_native.extras import set_instance_extras
 from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
 from ..platform import Display, DisplayCloseEvent, DisplayCreateEvent, DisplaySubsystem, EventSubsystem
 from .gpu_device import GPUDevice, GPUDeviceOptions
-from .gpu_render_pass import GPUColorTargetOptions, GPUDepthStencilTargetOptions, GPURenderPass
+from .gpu_render_pass import GPUColorTargetOptions, GPUDepthStencilTargetOptions
 from .gpu_types import GPUColor, GPULoadOp, GPUStoreOp
 
 if TYPE_CHECKING:
@@ -39,17 +39,13 @@ class RenderSubsystem(EngineSubsystem):
         """빈 장치·스왑 체인 상태로 렌더 서브시스템을 초기화합니다."""
         super().__init__(20)
         self._device: GPUDevice | None = None
+        self._command_buffer: GPUCommandBuffer | None = None
         self._swap_chains: dict[int, GPUSwapChain] = {}
         self._clear_color: GPUColor = GPUColor(0.0, 0.0, 0.0, 1.0)
         self._render_signal: Signal[SystemContext] = Signal()
         self._context: SystemContext | None = None
         self._display_create_connection: ConnectionID | None = None
         self._display_close_connection: ConnectionID | None = None
-        self._active_render_display_id: int | None = None
-        self._active_command_buffer: GPUCommandBuffer | None = None
-        self._active_render_pass: GPURenderPass | None = None
-        self._active_color_target: GPUTarget | None = None
-        self._active_depth_target: GPUTarget | None = None
 
     @property
     def clear_color(self) -> GPUColor:
@@ -66,29 +62,9 @@ class RenderSubsystem(EngineSubsystem):
         return self._device
 
     @property
-    def active_render_display_id(self) -> int | None:
-        """현재 렌더링 콜백이 기록 중인 창 식별자를 반환합니다."""
-        return self._active_render_display_id
-
-    @property
-    def active_command_buffer(self) -> GPUCommandBuffer | None:
-        """현재 프레임의 렌더링 명령을 기록 중인 명령 버퍼를 반환합니다."""
-        return self._active_command_buffer
-
-    @property
-    def active_render_pass(self) -> GPURenderPass | None:
-        """현재 렌더링 콜백이 기록 중인 활성 렌더 패스를 반환합니다."""
-        return self._active_render_pass
-
-    @property
-    def active_color_target(self) -> GPUTarget | None:
-        """현재 렌더링 콜백이 출력하는 스왑 체인 컬러 타깃을 반환합니다."""
-        return self._active_color_target
-
-    @property
-    def active_depth_target(self) -> GPUTarget | None:
-        """현재 렌더링 콜백이 사용하는 스왑 체인 깊이 타깃을 반환합니다."""
-        return self._active_depth_target
+    def command_buffer(self) -> GPUCommandBuffer | None:
+        """렌더 콜백이 기록 중인 명령 버퍼를 반환하며, 콜백 밖에서는 None입니다."""
+        return self._command_buffer
 
     @override
     def on_startup(self, context: SystemContext) -> SystemStatus:
@@ -155,7 +131,7 @@ class RenderSubsystem(EngineSubsystem):
 
                 acquired_swap_chains.append(swap_chain)
                 depth_target: GPUTarget = swap_chain.acquire_depth_target(device, color_target.size)
-                self._record_display(context, command_buffer, display_id, color_target, depth_target)
+                self._record_display(context, command_buffer, swap_chain, color_target, depth_target)
 
             if not acquired_swap_chains:
                 command_buffer.cancel()
@@ -197,7 +173,7 @@ class RenderSubsystem(EngineSubsystem):
             if device is not None:
                 self._release_swap_chains_and_device(device)
         finally:
-            self._clear_active_state()
+            self._command_buffer = None
             self._render_signal.clear()
             self._context = None
 
@@ -235,7 +211,7 @@ class RenderSubsystem(EngineSubsystem):
             RuntimeError: 렌더 콜백 실행 중이거나 유휴 대기·해제에 실패한 경우
         """
         # 다른 창의 리소스도 제출 전인 명령 버퍼가 참조하거나 이번 프레임에서 이어 그릴 수 있습니다.
-        if self._active_command_buffer is not None:
+        if self._command_buffer is not None:
             raise RuntimeError("렌더 콜백이 실행되는 동안에는 스왑 체인을 해제할 수 없습니다.")
 
         display_id: int = display.id if isinstance(display, Display) else display
@@ -285,7 +261,7 @@ class RenderSubsystem(EngineSubsystem):
         self,
         context: SystemContext,
         command_buffer: GPUCommandBuffer,
-        display_id: int,
+        swap_chain: GPUSwapChain,
         color_target: GPUTarget,
         depth_target: GPUTarget,
     ) -> None:
@@ -302,16 +278,13 @@ class RenderSubsystem(EngineSubsystem):
                 store_op=GPUStoreOp.DONT_CARE,
                 clear_depth=1.0,
             ),
-        ) as render_pass:
-            self._active_render_display_id = display_id
-            self._active_command_buffer = command_buffer
-            self._active_render_pass = render_pass
-            self._active_color_target = color_target
-            self._active_depth_target = depth_target
+            display=swap_chain.display,
+        ):
+            self._command_buffer = command_buffer
             try:
                 self._render_signal.emit(context)
             finally:
-                self._clear_active_state()
+                self._command_buffer = None
 
     @staticmethod
     def _present_swap_chains(swap_chains: list[GPUSwapChain]) -> None:
@@ -391,13 +364,6 @@ class RenderSubsystem(EngineSubsystem):
 
         if first_error is not None:
             raise first_error
-
-    def _clear_active_state(self) -> None:
-        self._active_render_display_id = None
-        self._active_command_buffer = None
-        self._active_render_pass = None
-        self._active_color_target = None
-        self._active_depth_target = None
 
     def _create_device(self, options: GPUDeviceOptions) -> GPUDevice:
         try:

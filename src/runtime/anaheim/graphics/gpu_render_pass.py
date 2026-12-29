@@ -82,15 +82,35 @@ class GPUDepthStencilTargetOptions:
 class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
     """래스터 파이프라인, 버퍼·샘플러·유니폼 바인딩과 그리기 명령을 기록합니다."""
 
-    def __init__(self, handle: wgpu.GPURenderPassEncoder, bindings: GPUBindingState) -> None:
+    def __init__(
+        self,
+        handle: wgpu.GPURenderPassEncoder,
+        bindings: GPUBindingState,
+        color_target: GPUTarget,
+        depth_target: GPUTarget | None = None,
+    ) -> None:
         """활성 네이티브 렌더 패스 핸들과 바인딩 상태로 초기화합니다.
 
         Args:
             handle: 활성 wgpu 렌더 패스 인코더
             bindings: 해당 패스에서 사용할 리소스 바인딩 상태
+            color_target: 해당 패스가 출력하는 컬러 타깃
+            depth_target: 해당 패스가 사용하는 깊이·스텐실 타깃
         """
         super().__init__(handle)
+        self._color_target: GPUTarget = color_target
+        self._depth_target: GPUTarget | None = depth_target
         self._bindings: GPUBindingState = bindings
+
+    @property
+    def color_target(self) -> GPUTarget:
+        """해당 패스가 출력하는 컬러 타깃을 반환합니다."""
+        return self._color_target
+
+    @property
+    def depth_target(self) -> GPUTarget | None:
+        """해당 패스의 깊이·스텐실 타깃을 반환하며, 사용하지 않으면 None입니다."""
+        return self._depth_target
 
     def bind_pipeline(self, pipeline: GPUGraphicsPipeline) -> None:
         """이후 그리기에 사용할 그래픽스 파이프라인을 바인딩합니다.
