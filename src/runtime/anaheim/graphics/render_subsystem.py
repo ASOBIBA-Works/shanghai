@@ -32,6 +32,9 @@ class RenderSubsystem(EngineSubsystem):
     _UNKNOWN_ADAPTER_PRIORITY: ClassVar[int] = 2
     """유형을 알 수 없는 어댑터의 선택 순위."""
 
+    _OPTIONAL_FEATURES: ClassVar[tuple[str, ...]] = ("polygon-mode-line", "depth32float-stencil8")
+    """어댑터가 지원할 때만 활성화할 wgpu 장치 기능 이름."""
+
     def __init__(self) -> None:
         """빈 장치·스왑 체인 상태로 렌더 서브시스템을 초기화합니다."""
         super().__init__(20)
@@ -402,7 +405,9 @@ class RenderSubsystem(EngineSubsystem):
                 self._enable_debug()
 
             adapter: wgpu.GPUAdapter = self._select_adapter(options.driver_name)
-            return GPUDevice(adapter.request_device_sync())
+            # 장치마다 지원 여부가 다른 기능은 어댑터가 지원할 때만 켭니다.
+            features: list[str] = [feature for feature in self._OPTIONAL_FEATURES if feature in adapter.features]
+            return GPUDevice(adapter.request_device_sync(required_features=features))
         except RuntimeError as error:
             raise RuntimeError(f"GPU 장치 생성에 실패했습니다. {error}") from error
 
