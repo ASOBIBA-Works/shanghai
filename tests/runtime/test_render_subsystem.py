@@ -29,10 +29,8 @@ from anaheim.graphics import (
     RenderSubsystem,
 )
 from anaheim.platform import Display, DisplayOptions, DisplaySubsystem, EventSubsystem
-from anaheim.platform import event_subsystem as event_subsystem_module
 
-from .conftest import MockSDL
-from .test_event_subsystem import MockEvent, MockEventSDL, MockWindowEvent
+from .conftest import MockGLFW
 
 TRIANGLE_WGSL: str = """
 @vertex fn vs(@location(0) position: vec2f) -> @builtin(position) vec4f { return vec4f(position, 0.5, 1.0); }
@@ -146,14 +144,6 @@ class RenderFixture:
 
 
 @pytest.fixture
-def mock_event_sdl(monkeypatch: pytest.MonkeyPatch) -> MockEventSDL:
-    """EventSubsystem용 모의 이벤트 바인딩 픽스처를 제공합니다."""
-    sdl: MockEventSDL = MockEventSDL()
-    monkeypatch.setattr(event_subsystem_module, "SDL", sdl)
-    return sdl
-
-
-@pytest.fixture
 def canvas(monkeypatch: pytest.MonkeyPatch) -> OffscreenCanvasContext:
     """창 표면 생성을 텍스처 출력으로 바꾸는 대역을 제공합니다."""
     context: OffscreenCanvasContext = OffscreenCanvasContext()
@@ -165,8 +155,7 @@ def canvas(monkeypatch: pytest.MonkeyPatch) -> OffscreenCanvasContext:
 @pytest.fixture
 def fixture(
     gpu_backend: str,
-    mock_sdl: MockSDL,
-    mock_event_sdl: MockEventSDL,
+    mock_glfw: MockGLFW,
     canvas: OffscreenCanvasContext,
     monkeypatch: pytest.MonkeyPatch,
 ) -> RenderFixture:
@@ -222,7 +211,7 @@ def test_displays_are_attached_on_startup_and_on_create(fixture: RenderFixture) 
     assert not fixture.render.has_swap_chain(display.id)
 
 
-def test_frame_shows_clear_color_and_triangle(fixture: RenderFixture, mock_sdl: MockSDL) -> None:
+def test_frame_shows_clear_color_and_triangle(fixture: RenderFixture, mock_glfw: MockGLFW) -> None:
     """클리어 색과 콜백에서 그린 삼각형이 창 크기 변경 전후로 표시되는지 검증합니다."""
     display: Display = fixture.displays.create_display(DisplayOptions(width=64, height=64))
     fixture.startup()
@@ -325,15 +314,12 @@ def test_render_callback_cannot_detach_other_display(fixture: RenderFixture) -> 
     fixture.engine.shutdown(fixture.context)
 
 
-def test_swap_chain_is_released_before_window_is_destroyed(
-    fixture: RenderFixture, mock_event_sdl: MockEventSDL
-) -> None:
+def test_swap_chain_is_released_before_window_is_destroyed(fixture: RenderFixture, mock_glfw: MockGLFW) -> None:
     """닫기 요청 시 창보다 스왑 체인이 먼저 해제되는지 검증합니다."""
     display: Display = fixture.displays.create_display()
     fixture.startup()
-    mock_event_sdl.events.append(
-        MockEvent(type=mock_event_sdl.EVENT_WINDOW_CLOSE_REQUESTED, window=MockWindowEvent(windowID=display.id))
-    )
+    (handle,) = mock_glfw.windows
+    mock_glfw.emit(handle, "close")
     assert fixture.events.on_pre_tick(fixture.context) is SystemStatus.CONTINUE
     assert fixture.events.on_tick(fixture.context) is SystemStatus.CONTINUE
     assert not fixture.render.has_swap_chain(display.id)
@@ -345,7 +331,7 @@ def test_swap_chain_is_released_before_window_is_destroyed(
     fixture.engine.shutdown(fixture.context)
 
 
-def test_frame_is_cancelled_without_target(fixture: RenderFixture, mock_sdl: MockSDL) -> None:
+def test_frame_is_cancelled_without_target(fixture: RenderFixture, mock_glfw: MockGLFW) -> None:
     """표면 텍스처가 없거나 창이 최소화되면 표시하지 않고 취소하는지 검증합니다."""
     fixture.displays.create_display()
     fixture.startup()
@@ -353,11 +339,11 @@ def test_frame_is_cancelled_without_target(fixture: RenderFixture, mock_sdl: Moc
     assert fixture.render_frame() == ["cancel"]
 
     fixture.canvas.available = True
-    (window,) = mock_sdl.windows.values()
-    window.flags = mock_sdl.WINDOW_MINIMIZED
+    (window,) = mock_glfw.windows.values()
+    window.attributes[mock_glfw.ICONIFIED] = 1
     assert fixture.render_frame() == ["cancel"]
 
-    window.flags = 0
+    window.attributes[mock_glfw.ICONIFIED] = 0
     window.size = (0, 0)
     assert fixture.render_frame() == ["cancel"]
     assert fixture.canvas.present_count == 0

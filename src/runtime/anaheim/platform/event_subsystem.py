@@ -5,10 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Final, cast, override
 
-from .._dependencies import SDL
-from .._dependencies._sdl3_helpers import _to_int
+import glfw
+
 from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
-from .display import Display
 from .display_events import (
     DisplayCloseEvent,
     DisplayCreateEvent,
@@ -58,26 +57,20 @@ class EventSubsystem(EngineSubsystem):
 
     @override
     def on_pre_tick(self, context: SystemContext) -> SystemStatus:
-        """프레임의 엔진 처리 시작 시 SDL 이벤트를 폴링해 내부 이벤트로 변환합니다.
+        """프레임의 엔진 처리 시작 시 플랫폼 이벤트를 폴링합니다.
 
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
 
         Returns:
-            종료 이벤트를 받으면 SUCCESS, 아니면 CONTINUE
+            계속 진행 상태
+
+        Note:
+            폴링 중 발생한 창 이벤트는 DisplaySubsystem이 연결한 콜백을 거쳐 지연 큐에 추가됩니다.
         """
-        event: SDL.Event = SDL.CreateEvent()
-        display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
-
-        while SDL.PollEvent(event):
-            event_type: int = _to_int(event.type)
-            if event_type == SDL.EVENT_QUIT:
-                return SystemStatus.SUCCESS
-
-            if not (SDL.EVENT_WINDOW_FIRST <= event_type <= SDL.EVENT_WINDOW_LAST):
-                continue
-
-            self._handle_window_event(event_type, event.window, display_subsystem)
+        # GLFW는 DisplaySubsystem이 초기화하므로, 등록되지 않았다면 폴링할 수 없습니다.
+        if context.engine.get_subsystem(DisplaySubsystem) is not None:
+            glfw.poll_events()
 
         return SystemStatus.CONTINUE
 
@@ -191,36 +184,3 @@ class EventSubsystem(EngineSubsystem):
             raise TypeError(f"지원하지 않는 이벤트 타입입니다: {event_type.__name__}")
 
         return signal
-
-    def _handle_window_event(
-        self,
-        event_type: int,
-        window_event: SDL.WindowEvent,
-        display_subsystem: DisplaySubsystem | None,
-    ) -> None:
-        display_id: int = _to_int(window_event.windowID)
-        if event_type == SDL.EVENT_WINDOW_CLOSE_REQUESTED:
-            if display_subsystem is not None:
-                window: Display | None = display_subsystem.find_display_by_id(display_id)
-                if window is not None:
-                    window.should_close = True
-
-            self.push_event(DisplayCloseEvent(display_id=display_id))
-            return
-
-        if event_type == SDL.EVENT_WINDOW_FOCUS_GAINED:
-            self.push_event(DisplayFocusEvent(display_id=display_id, is_focused=True))
-            return
-
-        if event_type == SDL.EVENT_WINDOW_FOCUS_LOST:
-            self.push_event(DisplayFocusEvent(display_id=display_id, is_focused=False))
-            return
-
-        if event_type == SDL.EVENT_WINDOW_MOVED:
-            self.push_event(DisplayMoveEvent(display_id=display_id, position=(window_event.data1, window_event.data2)))
-            return
-
-        if event_type == SDL.EVENT_WINDOW_RESIZED:
-            self.push_event(
-                DisplayResizeEvent(display_id=display_id, client_size=(window_event.data1, window_event.data2))
-            )
