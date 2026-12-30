@@ -41,7 +41,7 @@ print(anaheim.do_something())
 
 | 라이브러리 | 사용 목적 |
 | :--- | :--- |
-| [PySDL3](https://pypi.org/project/PySDL3/) | SDL3 기반의 다중 플랫폼 창 및 입력 |
+| [pyGLFW](https://github.com/FlorianRhiem/pyGLFW) | GLFW 기반의 다중 플랫폼 창 및 입력 |
 | [wgpu-py](https://github.com/pygfx/wgpu-py) | wgpu 기반의 다중 플랫폼 GPU 렌더링 및 컴퓨트 |
 
 ## 모듈 경계
