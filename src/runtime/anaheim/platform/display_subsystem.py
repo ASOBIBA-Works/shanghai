@@ -21,6 +21,7 @@ from .display_events import (
 )
 
 if TYPE_CHECKING:
+    # glfw가 공개 타입을 제공하지 않아 스텁의 비공개 별칭을 타입 검사에만 사용합니다.
     from glfw import _GLFWmonitorPointerT as GLFWMonitor
     from glfw import _GLFWvidmodeT as GLFWVideoMode
     from glfw import _GLFWwindowPointerT as GLFWWindow
@@ -113,7 +114,6 @@ class DisplaySubsystem(EngineSubsystem):
             raise ValueError("창 제목에는 널 문자를 사용할 수 없습니다.")
 
         glfw.default_window_hints()
-        # 렌더링은 wgpu가 맡으므로 OpenGL 컨텍스트를 만들지 않습니다.
         glfw.window_hint(glfw.CLIENT_API, glfw.NO_API)
         glfw.window_hint(glfw.VISIBLE, glfw.FALSE)
         glfw.window_hint(glfw.AUTO_ICONIFY, glfw.FALSE)
@@ -129,7 +129,6 @@ class DisplaySubsystem(EngineSubsystem):
         self._windows[window.id] = window
         self._push_event(DisplayCreateEvent(display_id=window.id))
         try:
-            # 표시 도중 발생하는 포커스·크기 이벤트도 생성 이벤트 뒤에 전달되도록 먼저 연결합니다.
             self._connect_callbacks(window, handle)
             if options.position is not None:
                 window.position = options.position
@@ -236,7 +235,6 @@ class DisplaySubsystem(EngineSubsystem):
         if not monitor:
             raise RuntimeError("전체 화면으로 표시할 모니터를 찾지 못했습니다.")
 
-        # 현재 해상도와 주사율을 그대로 사용해 모니터 모드가 바뀌지 않게 합니다.
         mode: GLFWVideoMode = glfw.get_video_mode(monitor)
         glfw.set_window_monitor(handle, monitor, 0, 0, mode.size.width, mode.size.height, mode.refresh_rate)
 

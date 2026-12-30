@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Final, cast
 import glfw
 
 if TYPE_CHECKING:
+    # glfw가 공개 타입을 제공하지 않음.
     from glfw import _GLFWwindowPointerT as GLFWWindow
 
 
@@ -209,8 +210,6 @@ class Display:
             glfw.set_window_attrib(handle, attribute, int(value))
 
     def _get_surface_info(self) -> dict[str, int | str]:
-        # wgpu의 get_canvas_context가 요구하는 형식으로 운영체제별 창 핸들을 모읍니다.
-        # 네이티브 핸들 조회 함수는 해당 운영체제용 GLFW에만 있으므로 플랫폼을 먼저 구분합니다.
         handle: GLFWWindow = self._native_handle
         with _glfw_operation("창 핸들 조회"):
             match glfw.get_platform():
@@ -249,7 +248,6 @@ class Display:
 
 
 def _get_glfw_error() -> str:
-    # 타입 스텁은 설명을 str로 선언하지만 실제로는 bytes 또는 None을 반환합니다.
     code, description = cast(tuple[int, bytes | None], glfw.get_error())
     if not code:
         return ""
@@ -259,8 +257,7 @@ def _get_glfw_error() -> str:
 
 
 @contextmanager
-def _glfw_operation(operation: str) -> Iterator[None]:
-    # GLFW 함수는 실패를 반환값으로 알리지 않으므로, 이전 오류를 비운 뒤 새로 기록된 오류가 있는지 확인합니다.
+def _glfw_operation(operation: str) -> Generator[None]:
     glfw.get_error()
     yield
 

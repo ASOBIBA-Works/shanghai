@@ -162,7 +162,6 @@ class EventSubsystem(EngineSubsystem):
             TypeError: 지원하지 않는 이벤트 타입인 경우
         """
         signal: Signal[Event] = self._get_signal(event_type)
-        # event_type 키와 dispatch_event의 type(event) 조회가 런타임에 1:1로 대응하므로 안전합니다.
         return signal.connect(cast(Callable[[Event], None], callback))
 
     def remove_listener[TEvent: Event](self, event_type: type[TEvent], connection_id: ConnectionID) -> None:
