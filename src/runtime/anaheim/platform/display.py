@@ -161,6 +161,11 @@ class Display:
             return glfw.get_framebuffer_size(handle)
 
     @property
+    def focused(self) -> bool:
+        """창이 입력 포커스를 가지고 있는지 반환합니다."""
+        return self._get_attribute(glfw.FOCUSED)
+
+    @property
     def minimized(self) -> bool:
         """창이 최소화되어 있는지 반환합니다."""
         return self._get_attribute(glfw.ICONIFIED)
