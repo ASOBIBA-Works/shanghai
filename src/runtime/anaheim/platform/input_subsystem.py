@@ -15,8 +15,7 @@ from .event import Event
 from .event_subsystem import EventSubsystem
 from .input_action import InputAction
 from .input_events import InputScrollEvent
-from .input_provider import InputProvider
-from .input_states import ButtonCode, KeyCode
+from .input_states import ButtonCode, InputControl, InputValue, KeyCode
 
 if TYPE_CHECKING:
     from glfw import _GLFWwindowPointerT as GLFWWindow
@@ -37,6 +36,7 @@ class InputSubsystem(AppSubsystem):
         self._actions: dict[str, InputAction] = {}
         self._is_input_enabled: bool = True
         self._needs_input_sync: bool = False
+        self._last_value: InputValue = InputValue()
 
         self._last_mouse_position: tuple[float, float] | None = None
         self._pending_wheel_delta: tuple[float, float] = (0.0, 0.0)
@@ -107,27 +107,26 @@ class InputSubsystem(AppSubsystem):
             계속 진행 상태
         """
         display: Display | None = self.active_display
-        if not self._is_input_enabled or display is None or not display.focused:
-            self._needs_input_sync = True
-            self._clear_mouse_history()
-            self._cancel_actions()
+        can_receive: bool = self._is_input_enabled and display is not None and display.focused
+        is_synchronizing: bool = self._needs_input_sync
+        self._needs_input_sync = not can_receive
+        if is_synchronizing or not can_receive:
+            self._reset_input()
+
+        if display is None or not can_receive:
             return SystemStatus.CONTINUE
 
-        is_synchronizing: bool = self._needs_input_sync
-        if is_synchronizing:
-            self._needs_input_sync = False
-            self._clear_mouse_history()
-            self._cancel_actions()
-
-        provider: InputProvider = self._poll_input(display._native_handle)
+        previous: InputValue = self._last_value
+        current: InputValue = self._poll_input(display._native_handle)
+        self._last_value = current
         for action in tuple(self._actions.values()):
             if self._actions.get(action.name) is not action:
                 continue
 
             if is_synchronizing:
-                action._synchronize(provider)
+                action._synchronize(current)
             else:
-                action._evaluate(provider)
+                action._evaluate(current, previous)
 
         return SystemStatus.CONTINUE
 
@@ -141,7 +140,7 @@ class InputSubsystem(AppSubsystem):
         self._disconnect_events(context.engine.get_subsystem(EventSubsystem))
         try:
             self.is_cursor_locked = False
-            self._cancel_actions()
+            self._reset_input()
         finally:
             self._actions.clear()
             self._active_display_id = None
@@ -171,7 +170,7 @@ class InputSubsystem(AppSubsystem):
         """
         action: InputAction | None = self._actions.pop(name, None)
         if action is not None:
-            action._evaluate(InputProvider())
+            action._cancel()
 
     def find_action_by_name(self, name: str) -> InputAction | None:
         """지정한 이름으로 등록된 입력 액션을 찾습니다.
@@ -272,31 +271,25 @@ class InputSubsystem(AppSubsystem):
             mode: int = glfw.CURSOR_DISABLED if is_locked else glfw.CURSOR_NORMAL
             glfw.set_input_mode(display._native_handle, glfw.CURSOR, mode)
 
-    def _poll_input(self, handle: GLFWWindow) -> InputProvider:
-        provider: InputProvider = InputProvider(wheel_delta=self._pending_wheel_delta)
+    def _poll_input(self, handle: GLFWWindow) -> InputValue:
         with _glfw_operation("입력 상태 조회"):
-            provider.mouse_position = glfw.get_cursor_pos(handle)
-            for key in KeyCode:
-                if any(glfw.get_key(handle, code) == glfw.PRESS for code in key.value):
-                    provider.keys.add(key)
+            x, y = glfw.get_cursor_pos(handle)
+            keys: set[InputControl] = {
+                key for key in KeyCode if any(glfw.get_key(handle, code) == glfw.PRESS for code in key.value)
+            }
+            buttons: set[InputControl] = {
+                button for button in ButtonCode if glfw.get_mouse_button(handle, button.value) == glfw.PRESS
+            }
 
-            for button in ButtonCode:
-                if glfw.get_mouse_button(handle, button.bit_length() - 1) == glfw.PRESS:
-                    provider.buttons |= button
-
-        if self._last_mouse_position is not None:
-            x, y = provider.mouse_position
-            last_x, last_y = self._last_mouse_position
-            provider.mouse_delta = (x - last_x, y - last_y)
-
-        self._last_mouse_position = provider.mouse_position
+        last_x, last_y = self._last_mouse_position or (x, y)
+        wheel_delta: tuple[float, float] = self._pending_wheel_delta
+        self._last_mouse_position = (x, y)
         self._pending_wheel_delta = (0.0, 0.0)
-        return provider
+        return InputValue(frozenset(keys | buttons), (x, y), (x - last_x, y - last_y), wheel_delta)
 
-    def _cancel_actions(self) -> None:
-        for action in tuple(self._actions.values()):
-            action._evaluate(InputProvider())
-
-    def _clear_mouse_history(self) -> None:
+    def _reset_input(self) -> None:
+        self._last_value = InputValue()
         self._last_mouse_position = None
         self._pending_wheel_delta = (0.0, 0.0)
+        for action in tuple(self._actions.values()):
+            action._cancel()

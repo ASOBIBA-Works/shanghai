@@ -1,6 +1,7 @@
-"""키보드 키와 마우스 버튼을 식별하는 열거형을 정의합니다."""
+"""키보드 키, 마우스 버튼 및 마우스 값의 식별자와 프레임별 입력 값을 정의합니다."""
 
-from enum import Enum, IntFlag
+from dataclasses import dataclass
+from enum import Enum, auto
 
 import glfw
 
@@ -11,9 +12,6 @@ class KeyCode(Enum):
     Note:
         각 값은 해당 입력으로 인정할 GLFW 키 목록이며, 그중 하나라도 눌려 있으면 눌린 것으로 봅니다.
     """
-
-    NONE = ()
-    """지정된 키가 없는 상태를 의미합니다."""
 
     BACKSPACE = (glfw.KEY_BACKSPACE,)
     """백스페이스 키를 의미합니다."""
@@ -298,23 +296,54 @@ class KeyCode(Enum):
     """오른쪽 알트 키를 의미합니다."""
 
 
-class ButtonCode(IntFlag):
+class ButtonCode(Enum):
     """마우스 버튼 입력을 식별하는 코드를 정의합니다."""
 
-    NONE = 0
-    """지정된 마우스 버튼이 없는 상태를 의미합니다."""
-
-    LEFT = 1 << glfw.MOUSE_BUTTON_LEFT
+    LEFT = glfw.MOUSE_BUTTON_LEFT
     """마우스 왼쪽 버튼을 의미합니다."""
 
-    RIGHT = 1 << glfw.MOUSE_BUTTON_RIGHT
+    RIGHT = glfw.MOUSE_BUTTON_RIGHT
     """마우스 오른쪽 버튼을 의미합니다."""
 
-    MIDDLE = 1 << glfw.MOUSE_BUTTON_MIDDLE
+    MIDDLE = glfw.MOUSE_BUTTON_MIDDLE
     """마우스 가운데 버튼을 의미합니다."""
 
-    X1 = 1 << glfw.MOUSE_BUTTON_4
+    X1 = glfw.MOUSE_BUTTON_4
     """마우스의 첫 번째 보조 버튼을 의미합니다."""
 
-    X2 = 1 << glfw.MOUSE_BUTTON_5
+    X2 = glfw.MOUSE_BUTTON_5
     """마우스의 두 번째 보조 버튼을 의미합니다."""
+
+
+type InputControl = KeyCode | ButtonCode
+"""눌림 여부를 갖는 키와 마우스 버튼 타입."""
+
+
+class MouseValue(Enum):
+    """입력 액션에 연결할 마우스 값의 종류를 정의합니다."""
+
+    POSITION = auto()
+    """클라이언트 영역 기준 커서 좌표를 의미합니다."""
+
+    DELTA = auto()
+    """프레임마다의 커서 이동량을 의미합니다."""
+
+    WHEEL = auto()
+    """프레임마다의 가로와 세로 휠 변화량을 의미합니다."""
+
+
+@dataclass(frozen=True, slots=True)
+class InputValue:
+    """한 프레임 동안 수집한 키, 마우스 버튼, 마우스 값을 정의합니다."""
+
+    pressed: frozenset[InputControl] = frozenset()
+    """눌려 있는 키와 마우스 버튼."""
+
+    mouse_position: tuple[float, float] = (0.0, 0.0)
+    """클라이언트 영역 기준 커서 좌표."""
+
+    mouse_delta: tuple[float, float] = (0.0, 0.0)
+    """직전 프레임 이후의 커서 이동량."""
+
+    wheel_delta: tuple[float, float] = (0.0, 0.0)
+    """직전 프레임 이후의 가로와 세로 휠 변화량."""

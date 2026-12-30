@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 
 from ..core import Signal
-from .input_provider import InputProvider
-from .input_states import ButtonCode, KeyCode
+from .input_states import InputControl, InputValue, MouseValue
 
 
 class InputPhase(Enum):
@@ -33,71 +32,36 @@ class InputActionContext:
 
 
 @dataclass(frozen=True, slots=True)
-class _KeyBinding:
-    """키보드 키를 버튼으로 사용하는 바인딩을 정의합니다."""
+class _ButtonBinding:
+    """키나 마우스 버튼 하나를 사용하는 바인딩을 정의합니다."""
 
-    key: KeyCode
-    """버튼으로 사용할 키."""
-
-
-@dataclass(frozen=True, slots=True)
-class _MouseButtonBinding:
-    """마우스 버튼을 사용하는 바인딩을 정의합니다."""
-
-    button: ButtonCode
-    """연결된 마우스 버튼."""
+    control: InputControl
+    """버튼으로 사용할 키 또는 마우스 버튼."""
 
 
 @dataclass(frozen=True, slots=True)
-class _Axis1DBinding:
-    """하나의 축 값을 만드는 바인딩을 정의합니다."""
+class _AxisBinding:
+    """서로 반대 방향인 두 입력으로 축 하나의 값을 만드는 바인딩을 정의합니다."""
 
-    negative: KeyCode
-    """음의 방향 키."""
+    negative: InputControl
+    """음의 방향 키 또는 마우스 버튼."""
 
-    positive: KeyCode
-    """양의 방향 키."""
+    positive: InputControl
+    """양의 방향 키 또는 마우스 버튼."""
 
-
-@dataclass(frozen=True, slots=True)
-class _Vector2DBinding:
-    """두 축으로 이루어진 벡터 값을 만드는 바인딩을 정의합니다."""
-
-    up: KeyCode
-    """위쪽 방향 키."""
-
-    down: KeyCode
-    """아래쪽 방향 키."""
-
-    left: KeyCode
-    """왼쪽 방향 키."""
-
-    right: KeyCode
-    """오른쪽 방향 키."""
-
-
-class _MouseSource(Enum):
-    """마우스 바인딩이 읽을 값의 종류를 정의합니다."""
-
-    POSITION = auto()
-    """커서 좌표를 의미합니다."""
-
-    DELTA = auto()
-    """커서 이동량을 의미합니다."""
-
-    WHEEL = auto()
-    """휠 변화량을 의미합니다."""
+    is_vertical: bool = False
+    """입력 값의 세로 성분에 반영할지 여부."""
 
 
 @dataclass(frozen=True, slots=True)
-class _MouseValueBinding:
+class _MouseBinding:
     """마우스의 좌표나 변화량을 사용하는 바인딩을 정의합니다."""
 
-    source: _MouseSource
-    """읽을 값의 종류."""
+    value: MouseValue
+    """읽을 마우스 값의 종류."""
 
 
-type _Binding = _KeyBinding | _MouseButtonBinding | _Axis1DBinding | _Vector2DBinding | _MouseValueBinding
+type _Binding = _ButtonBinding | _AxisBinding | _MouseBinding
 """입력 액션에 등록할 수 있는 바인딩 타입."""
 
 
@@ -116,6 +80,7 @@ class InputAction:
         self._is_active: bool = False
         self._was_pressed: bool = False
         self._was_released: bool = False
+        self._needs_sync: bool = False
 
         self._started: Signal[InputActionContext] = Signal()
         self._performed: Signal[InputActionContext] = Signal()
@@ -133,12 +98,12 @@ class InputAction:
 
     @property
     def was_pressed(self) -> bool:
-        """이번 프레임에 입력이 비활성에서 활성으로 바뀌었는지 반환합니다."""
+        """이번 프레임에 새로 입력해 활성으로 바뀌었는지 반환합니다."""
         return self._was_pressed
 
     @property
     def was_released(self) -> bool:
-        """이번 프레임에 입력이 활성에서 비활성으로 바뀌었는지 반환합니다."""
+        """이번 프레임에 입력을 떼어 비활성으로 바뀌었는지 반환하며, 취소된 경우는 제외합니다."""
         return self._was_released
 
     @property
@@ -158,35 +123,29 @@ class InputAction:
 
     @property
     def canceled(self) -> Signal[InputActionContext]:
-        """입력이 활성에서 비활성으로 바뀔 때 발송하는 시그널을 반환합니다."""
+        """입력을 떼거나 입력이 취소되어 비활성으로 바뀔 때 발송하는 시그널을 반환합니다."""
         return self._canceled
 
-    def add_button_binding(self, key: KeyCode) -> None:
-        """지정한 키를 해당 입력 액션의 버튼으로 연결합니다.
+    def add_button_binding(self, control: InputControl) -> None:
+        """지정한 키나 마우스 버튼을 해당 입력 액션의 버튼으로 연결합니다.
 
         Args:
-            key: 버튼으로 사용할 키
+            control: 버튼으로 사용할 키 또는 마우스 버튼
         """
-        self._bindings.append(_KeyBinding(key))
+        self._add_binding(_ButtonBinding(control))
 
-    def add_mouse_button_binding(self, button: ButtonCode) -> None:
-        """지정한 마우스 버튼을 해당 입력 액션에 연결합니다.
-
-        Args:
-            button: 연결할 마우스 버튼
-        """
-        self._bindings.append(_MouseButtonBinding(button))
-
-    def add_axis_1d_binding(self, negative: KeyCode, positive: KeyCode) -> None:
+    def add_axis_1d_binding(self, negative: InputControl, positive: InputControl) -> None:
         """지정한 두 키를 입력 축의 음의 방향과 양의 방향에 연결합니다.
 
         Args:
             negative: 음의 방향 키
             positive: 양의 방향 키
         """
-        self._bindings.append(_Axis1DBinding(negative, positive))
+        self._add_binding(_AxisBinding(negative, positive))
 
-    def add_vector_2d_binding(self, up: KeyCode, down: KeyCode, left: KeyCode, right: KeyCode) -> None:
+    def add_vector_2d_binding(
+        self, up: InputControl, down: InputControl, left: InputControl, right: InputControl
+    ) -> None:
         """지정한 네 키를 입력 벡터의 상하좌우 방향에 연결합니다.
 
         Args:
@@ -195,27 +154,32 @@ class InputAction:
             left: 왼쪽 방향 키
             right: 오른쪽 방향 키
         """
-        self._bindings.append(_Vector2DBinding(up, down, left, right))
+        self._add_binding(_AxisBinding(left, right))
+        self._add_binding(_AxisBinding(down, up, is_vertical=True))
 
-    def add_mouse_position_binding(self) -> None:
-        """클라이언트 영역 기준 커서 좌표를 해당 입력 액션에 연결합니다."""
-        self._bindings.append(_MouseValueBinding(_MouseSource.POSITION))
+    def add_mouse_binding(self, value: MouseValue) -> None:
+        """지정한 마우스 값을 해당 입력 액션에 연결합니다.
 
-    def add_mouse_delta_binding(self) -> None:
-        """프레임마다의 커서 이동량을 해당 입력 액션에 연결합니다."""
-        self._bindings.append(_MouseValueBinding(_MouseSource.DELTA))
-
-    def add_mouse_wheel_binding(self) -> None:
-        """프레임마다의 가로와 세로 휠 변화량을 해당 입력 액션에 연결합니다."""
-        self._bindings.append(_MouseValueBinding(_MouseSource.WHEEL))
+        Args:
+            value: 연결할 마우스 값의 종류
+        """
+        self._add_binding(_MouseBinding(value))
 
     def clear_bindings(self) -> None:
-        """해당 입력 액션에 등록된 키와 버튼 연결을 모두 지웁니다."""
+        """해당 입력 액션에 등록된 연결을 모두 지우고, 활성 상태였으면 취소합니다."""
         self._bindings.clear()
+        self._cancel()
 
-    def _evaluate(self, provider: InputProvider) -> None:
+    def _add_binding(self, binding: _Binding) -> None:
+        self._bindings.append(binding)
+        self._needs_sync = True
+
+    def _evaluate(self, current: InputValue, previous: InputValue) -> None:
+        if self._needs_sync:
+            self._synchronize(previous)
+
         was_active: bool = self._is_active
-        self._value = self._compute_value(provider)
+        self._value = self._compute_value(current)
         self._is_active = self._value != (0.0, 0.0)
         self._was_pressed = self._is_active and not was_active
         self._was_released = was_active and not self._is_active
@@ -230,45 +194,48 @@ class InputAction:
         if self._is_active:
             self._performed.emit(InputActionContext(InputPhase.PERFORMED, self._value))
 
-    def _synchronize(self, provider: InputProvider) -> None:
-        self._value = self._compute_value(provider)
+    def _synchronize(self, current: InputValue) -> None:
+        self._value = self._compute_value(current)
         self._is_active = self._value != (0.0, 0.0)
+        self._was_pressed = False
+        self._was_released = False
+        self._needs_sync = False
 
-    def _compute_value(self, provider: InputProvider) -> tuple[float, float]:
+    def _cancel(self) -> None:
+        was_active: bool = self._is_active
+        self._synchronize(InputValue())
+        if was_active:
+            self._canceled.emit(InputActionContext(InputPhase.CANCELED, self._value))
+
+    def _compute_value(self, current: InputValue) -> tuple[float, float]:
         x: float = 0.0
         y: float = 0.0
         mouse_x: float = 0.0
         mouse_y: float = 0.0
         for binding in self._bindings:
             match binding:
-                case _KeyBinding(key):
-                    if key in provider.keys:
+                case _ButtonBinding(control):
+                    if control in current.pressed:
                         x = 1.0
-                case _MouseButtonBinding(button):
-                    if provider.buttons & button:
-                        x = 1.0
-                case _Axis1DBinding(negative, positive):
-                    x += _get_axis(provider, negative, positive)
-                case _Vector2DBinding(up, down, left, right):
-                    x += _get_axis(provider, left, right)
-                    y += _get_axis(provider, down, up)
-                case _MouseValueBinding(source):
-                    source_x, source_y = _get_mouse_value(provider, source)
-                    mouse_x += source_x
-                    mouse_y += source_y
+                case _AxisBinding(negative, positive, is_vertical):
+                    axis: float = float(positive in current.pressed) - float(negative in current.pressed)
+                    if is_vertical:
+                        y += axis
+                    else:
+                        x += axis
+                case _MouseBinding(value):
+                    value_x, value_y = _get_mouse_value(current, value)
+                    mouse_x += value_x
+                    mouse_y += value_y
 
         return max(-1.0, min(1.0, x)) + mouse_x, max(-1.0, min(1.0, y)) + mouse_y
 
 
-def _get_axis(provider: InputProvider, negative: KeyCode, positive: KeyCode) -> float:
-    return float(positive in provider.keys) - float(negative in provider.keys)
-
-
-def _get_mouse_value(provider: InputProvider, source: _MouseSource) -> tuple[float, float]:
-    match source:
-        case _MouseSource.POSITION:
-            return provider.mouse_position
-        case _MouseSource.DELTA:
-            return provider.mouse_delta
-        case _MouseSource.WHEEL:
-            return provider.wheel_delta
+def _get_mouse_value(current: InputValue, value: MouseValue) -> tuple[float, float]:
+    match value:
+        case MouseValue.POSITION:
+            return current.mouse_position
+        case MouseValue.DELTA:
+            return current.mouse_delta
+        case MouseValue.WHEEL:
+            return current.wheel_delta
