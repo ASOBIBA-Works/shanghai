@@ -20,6 +20,7 @@ from .display_events import (
     DisplayResizeEvent,
 )
 from .event_subsystem import EventSubsystem
+from .input_events import InputScrollEvent
 
 if TYPE_CHECKING:
     # glfw가 공개 타입을 제공하지 않아 스텁의 비공개 별칭을 타입 검사에만 사용합니다.
@@ -259,10 +260,14 @@ def _connect_callbacks(window: Display, handle: GLFWWindow, event_subsystem: Eve
     def on_resize(_: GLFWWindow, width: int, height: int) -> None:
         event_subsystem.push_event(DisplayResizeEvent(display_id=display_id, client_size=(width, height)))
 
+    def on_scroll(_: GLFWWindow, x: float, y: float) -> None:
+        event_subsystem.push_event(InputScrollEvent(display_id=display_id, offset=(x, y)))
+
     glfw.set_window_close_callback(handle, on_close)
     glfw.set_window_focus_callback(handle, on_focus)
     glfw.set_window_pos_callback(handle, on_move)
     glfw.set_window_size_callback(handle, on_resize)
+    glfw.set_scroll_callback(handle, on_scroll)
 
 
 def _find_event_subsystem(context: SystemContext | None) -> EventSubsystem | None:
