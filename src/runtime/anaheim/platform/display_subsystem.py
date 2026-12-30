@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, override
 import glfw
 
 from ..core import EngineSubsystem, SystemStatus
-from .display import Display, _get_glfw_error, _glfw_operation
+from .display import Display, DisplayOptions, DisplayShowMode, _get_glfw_error, _glfw_operation
 from .display_events import (
     DisplayCloseEvent,
     DisplayCreateEvent,
@@ -19,7 +19,6 @@ from .display_events import (
     DisplayMoveEvent,
     DisplayResizeEvent,
 )
-from .display_options import DisplayOptions, DisplayShowMode
 
 if TYPE_CHECKING:
     from glfw import _GLFWmonitorPointerT as GLFWMonitor
