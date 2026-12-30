@@ -3,7 +3,7 @@ name = "anaheim"
 version = "0.1.0"
 description = "Python 3D game runtime library and editor"
 requires-python = ">=3.12"
-dependencies = ["pysdl3>=0.9.11b1"]
+dependencies = ["pysdl3>=0.9.11b1", "wgpu>=0.33.0"]
 
 [project.optional-dependencies]
 editor = []

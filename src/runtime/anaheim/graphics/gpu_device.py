@@ -1,33 +1,41 @@
-"""SDL3 GPU 장치와 리소스·파이프라인·명령 버퍼·스왑 체인 생성 기능을 제공합니다."""
+"""GPU 장치와 리소스·파이프라인·명령 버퍼·스왑 체인 생성 기능을 제공합니다."""
 
 from __future__ import annotations
 
-import ctypes
-from ctypes import byref
+import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, ClassVar
 
-from .._dependencies import SDL
-from .._dependencies._sdl3_helpers import _check_sdl_result, _get_sdl_error, _to_int
-from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage
+import wgpu
+
+from .gpu_binding_state import GPUBindingPool, GPUPipelineBindingLayout
+from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage, GPUIndexElementSize
 from .gpu_command_buffer import GPUCommandBuffer
 from .gpu_compute_pipeline import GPUComputePipeline, GPUComputePipelineOptions
-from .gpu_copy_pass import GPUBufferLocation, GPUTransferBufferLocation
 from .gpu_fence import GPUFence
-from .gpu_graphics_pipeline import GPUGraphicsPipeline, GPUGraphicsPipelineOptions
+from .gpu_graphics_pipeline import GPUFillMode, GPUGraphicsPipeline, GPUGraphicsPipelineOptions, GPUPrimitiveTopology
 from .gpu_mesh import GPUMesh, GPUMeshOptions
+from .gpu_resource import _align_copy_size, _write_native_buffer
 from .gpu_sampler import GPUSampler, GPUSamplerOptions
 from .gpu_shader import GPUShader, GPUShaderOptions, GPUShaderStage
+from .gpu_shader_binding import (
+    COMPUTE_BINDING_RULES,
+    FRAGMENT_BINDING_RULES,
+    VERTEX_BINDING_RULES,
+    GPUShaderBinding,
+    GPUShaderBindingRules,
+    parse_shader_bindings,
+)
 from .gpu_swap_chain import GPUSwapChain
-from .gpu_texture import GPUTexture, GPUTextureOptions, GPUTextureType, GPUTextureUsage
-from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions, GPUTransferBufferUsage
-from .gpu_types import DEFAULT_SHADER_FORMATS, GPUIndexElementSize, GPUShaderFormat, GPUTextureFormat
+from .gpu_texture import GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureType, GPUTextureUsage
+from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from ..platform import Display
     from .gpu_graphics_pipeline import (
+        GPUColorTargetBlendState,
         GPUColorTargetDescription,
         GPUDepthStencilState,
         GPURasterizerState,
@@ -38,50 +46,29 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class GPUDeviceOptions:
-    """SDL3 GPU 장치 생성 옵션을 정의합니다."""
-
-    shader_formats: GPUShaderFormat = DEFAULT_SHADER_FORMATS
-    """장치가 지원할 셰이더 바이트코드 형식 조합."""
+    """GPU 장치 생성 옵션을 정의합니다."""
 
     debug_mode: bool = False
     """그래픽스 디버그 검증 계층 활성화 여부."""
 
     driver_name: str | None = None
-    """명시적으로 선택할 GPU 드라이버 이름, 미지정 시 자동 선택."""
+    """명시적으로 선택할 wgpu 백엔드 이름(예: D3D12, Vulkan, Metal), 미지정 시 자동 선택."""
 
 
 class GPUDevice:
-    """SDL3 GPU 장치의 수명과 모든 하위 GPU 리소스 생성을 제공합니다."""
+    """GPU 장치의 수명과 모든 하위 GPU 리소스 생성을 제공합니다."""
 
-    def __init__(self, handle: SDL.GPUDevice) -> None:
-        """이미 생성된 네이티브 SDL3 GPU 장치 핸들을 감싸 초기화합니다.
+    _FENCE_POLL_INTERVAL: ClassVar[float] = 0.0005
+    """여러 펜스 중 하나를 기다릴 때 완료 여부를 확인하는 간격(초)."""
 
-        Args:
-            handle: SDL3 GPU 장치 네이티브 핸들
-        """
-        self._handle: SDL.GPUDevice | None = handle
-
-    @classmethod
-    def create(cls, options: GPUDeviceOptions | None = None) -> Self:
-        """지정한 옵션으로 네이티브 SDL3 GPU 장치를 생성하고 래퍼를 반환합니다.
+    def __init__(self, handle: wgpu.GPUDevice) -> None:
+        """이미 생성된 wgpu 장치를 감싸 초기화합니다.
 
         Args:
-            options: GPU 장치 생성 옵션, 미지정 시 기본값 사용
-
-        Returns:
-            생성된 SDL3 GPU 장치를 소유하는 래퍼
-
-        Raises:
-            RuntimeError: SDL3 GPU 장치 생성에 실패한 경우
+            handle: 소유할 wgpu 장치
         """
-        resolved: GPUDeviceOptions = options or GPUDeviceOptions()
-        format_flags: int = resolved.shader_formats._to_sdl()
-        driver: bytes | None = resolved.driver_name.encode("utf-8") if resolved.driver_name is not None else None
-        handle: SDL.GPUDevice | None = SDL.CreateGPUDevice(format_flags, resolved.debug_mode, driver)
-        if not handle:
-            raise RuntimeError(f"SDL3 GPU 장치 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return cls(handle)
+        self._handle: wgpu.GPUDevice | None = handle
+        self._binding_pool: GPUBindingPool = GPUBindingPool(handle)
 
     @property
     def is_valid(self) -> bool:
@@ -90,15 +77,13 @@ class GPUDevice:
 
     @property
     def driver_name(self) -> str:
-        """현재 장치가 사용하는 GPU 드라이버 이름을 반환합니다."""
-        name: bytes | None = SDL.GetGPUDeviceDriver(self._native_handle)
-        return name.decode("utf-8", errors="replace") if name is not None else ""
+        """현재 장치가 사용하는 wgpu 백엔드 이름을 반환합니다."""
+        return str(self._native_device.adapter_info["backend_type"])
 
     @property
-    def shader_formats(self) -> GPUShaderFormat:
-        """현재 장치가 지원하는 셰이더 바이트코드 형식 조합을 반환합니다."""
-        mask: int = _to_int(SDL.GetGPUShaderFormats(self._native_handle))
-        return GPUShaderFormat._from_sdl(mask)
+    def adapter_name(self) -> str:
+        """현재 장치가 실행되는 물리 어댑터 이름을 반환합니다."""
+        return str(self._native_device.adapter_info["device"])
 
     def supports_texture_format(
         self,
@@ -119,12 +104,29 @@ class GPUDevice:
         Raises:
             RuntimeError: 장치가 이미 종료된 경우
         """
-        return SDL.GPUTextureSupportsFormat(
-            self._native_handle,
-            texture_format._to_sdl(),
-            texture_type._to_sdl(),
-            usage._to_sdl(),
+        # 지원 여부를 직접 조회하는 API가 없어 최소 크기의 텍스처를 만들어 확인합니다.
+        native_device: wgpu.GPUDevice = self._native_device
+        if texture_format is GPUTextureFormat.INVALID or not usage:
+            return False
+
+        attachment: GPUTextureUsage = (
+            GPUTextureUsage.COLOR_TARGET if texture_format.is_depth_format else GPUTextureUsage.DEPTH_STENCIL_TARGET
         )
+        if usage & attachment:
+            return False
+
+        is_cube: bool = texture_type in (GPUTextureType.CUBE, GPUTextureType.CUBE_ARRAY)
+        try:
+            native_device.create_texture(
+                size=(4, 4, 6 if is_cube else 1),
+                dimension=texture_type._to_wgpu(),
+                format=texture_format._to_wgpu(),
+                usage=usage._to_wgpu(),
+            ).destroy()
+        except wgpu.GPUError:
+            return False
+
+        return True
 
     def create_gpu_buffer(self, options: GPUBufferOptions) -> GPUBuffer:
         """GPU 장치 메모리에 버퍼를 생성합니다.
@@ -142,15 +144,7 @@ class GPUDevice:
         if options.size <= 0:
             raise ValueError("GPU 버퍼 크기는 양수여야 합니다.")
 
-        info: SDL.GPUBufferCreateInfo = SDL.GPUBufferCreateInfo(
-            usage=options.usage._to_sdl(),
-            size=options.size,
-        )
-        handle: SDL.GPUBuffer | None = SDL.CreateGPUBuffer(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 버퍼 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return GPUBuffer(handle, options)
+        return GPUBuffer(self._create_native_buffer(options.size, options.usage._to_wgpu()), options)
 
     def create_gpu_transfer_buffer(self, options: GPUTransferBufferOptions) -> GPUTransferBuffer:
         """CPU와 GPU 간 전송에 사용할 전송 버퍼를 생성합니다.
@@ -168,15 +162,7 @@ class GPUDevice:
         if options.size <= 0:
             raise ValueError("GPU 전송 버퍼 크기는 양수여야 합니다.")
 
-        info: SDL.GPUTransferBufferCreateInfo = SDL.GPUTransferBufferCreateInfo(
-            usage=options.usage._to_sdl(),
-            size=options.size,
-        )
-        handle: SDL.GPUTransferBuffer | None = SDL.CreateGPUTransferBuffer(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 전송 버퍼 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return GPUTransferBuffer(handle, options)
+        return GPUTransferBuffer(self._create_native_buffer(options.size, options.usage._to_wgpu()), options)
 
     def create_gpu_texture(self, options: GPUTextureOptions) -> GPUTexture:
         """지정한 유형의 GPU 텍스처를 생성합니다.
@@ -209,18 +195,17 @@ class GPUDevice:
         if options.texture_type is GPUTextureType.CUBE_ARRAY and options.layer_count_or_depth % 6 != 0:
             raise ValueError("큐브맵 배열 텍스처의 layer_count_or_depth는 6의 배수여야 합니다.")
 
-        info: SDL.GPUTextureCreateInfo = SDL.GPUTextureCreateInfo(
-            type=options.texture_type._to_sdl(),
-            format=options.texture_format._to_sdl(),
-            usage=options.usage._to_sdl(),
-            width=options.width,
-            height=options.height,
-            layer_count_or_depth=options.layer_count_or_depth,
-            num_levels=options.num_levels,
-        )
-        handle: SDL.GPUTexture | None = SDL.CreateGPUTexture(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 텍스처 생성에 실패했습니다. {_get_sdl_error()}")
+        native_device: wgpu.GPUDevice = self._native_device
+        try:
+            handle: wgpu.GPUTexture = native_device.create_texture(
+                size=(options.width, options.height, options.layer_count_or_depth),
+                mip_level_count=options.num_levels,
+                dimension=options.texture_type._to_wgpu(),
+                format=options.texture_format._to_wgpu(),
+                usage=options.usage._to_wgpu(),
+            )
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 텍스처 생성에 실패했습니다. {error}") from error
 
         return GPUTexture(handle, options)
 
@@ -237,63 +222,48 @@ class GPUDevice:
             RuntimeError: 네이티브 샘플러 생성에 실패했거나 장치가 종료된 경우
         """
         resolved: GPUSamplerOptions = options or GPUSamplerOptions()
-        info: SDL.GPUSamplerCreateInfo = SDL.GPUSamplerCreateInfo(
-            min_filter=resolved.min_filter._to_sdl(),
-            mag_filter=resolved.mag_filter._to_sdl(),
-            mipmap_mode=resolved.mipmap_mode._to_sdl(),
-            address_mode_u=resolved.address_mode_u._to_sdl(),
-            address_mode_v=resolved.address_mode_v._to_sdl(),
-            address_mode_w=resolved.address_mode_w._to_sdl(),
-        )
-        handle: SDL.GPUSampler | None = SDL.CreateGPUSampler(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 샘플러 생성에 실패했습니다. {_get_sdl_error()}")
+        try:
+            handle: wgpu.GPUSampler = self._native_device.create_sampler(
+                min_filter=resolved.min_filter._to_wgpu(),
+                mag_filter=resolved.mag_filter._to_wgpu(),
+                mipmap_filter=resolved.mipmap_mode._to_wgpu(),
+                address_mode_u=resolved.address_mode_u._to_wgpu(),
+                address_mode_v=resolved.address_mode_v._to_wgpu(),
+                address_mode_w=resolved.address_mode_w._to_wgpu(),
+            )
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 샘플러 생성에 실패했습니다. {error}") from error
 
         return GPUSampler(handle)
 
     def create_gpu_shader(self, options: GPUShaderOptions) -> GPUShader:
-        """그래픽스 셰이더 바이트코드로 GPU 셰이더를 생성합니다.
+        """WGSL 소스 코드로 그래픽스 셰이더를 생성합니다.
 
         Args:
-            options: 셰이더 코드·형식·단계·진입점과 리소스 슬롯 수 옵션
+            options: 셰이더 소스 코드와 단계, 진입점을 담은 생성 옵션
 
         Returns:
             생성된 GPU 셰이더
 
         Raises:
-            ValueError: 셰이더 바이트코드·진입점이 비어 있거나 리소스 슬롯 수가 음수인 경우
-            RuntimeError: 네이티브 셰이더 생성에 실패했거나 장치가 종료된 경우
+            ValueError: 소스 코드·진입점 이름이 비어 있거나 리소스 선언이 배치 규칙에 맞지 않는 경우
+            RuntimeError: 셰이더 컴파일에 실패했거나 장치가 종료된 경우
+
+        Note:
+            진입점의 존재 여부와 단계 일치 여부는 파이프라인을 생성할 때 검증됩니다.
         """
-        if not options.code:
-            raise ValueError("셰이더 바이트코드가 비어 있습니다.")
+        if not options.code.strip():
+            raise ValueError("셰이더 소스 코드가 비어 있습니다.")
 
         if not options.entry_point:
             raise ValueError("셰이더 진입점 이름이 비어 있습니다.")
 
-        self._validate_non_negative_counts(
-            options.num_samplers,
-            options.num_storage_textures,
-            options.num_storage_buffers,
-            options.num_uniform_buffers,
+        rules: GPUShaderBindingRules = (
+            VERTEX_BINDING_RULES if options.stage is GPUShaderStage.VERTEX else FRAGMENT_BINDING_RULES
         )
-
-        native_code: object = (ctypes.c_uint8 * len(options.code)).from_buffer_copy(options.code)
-        info: SDL.GPUShaderCreateInfo = SDL.GPUShaderCreateInfo(
-            code_size=len(options.code),
-            code=native_code,
-            entrypoint=options.entry_point.encode("utf-8"),
-            format=options.shader_format._to_sdl(),
-            stage=options.stage._to_sdl(),
-            num_samplers=options.num_samplers,
-            num_storage_textures=options.num_storage_textures,
-            num_storage_buffers=options.num_storage_buffers,
-            num_uniform_buffers=options.num_uniform_buffers,
-        )
-        handle: SDL.GPUShader | None = SDL.CreateGPUShader(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 셰이더 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return GPUShader(handle, options.stage)
+        handle: wgpu.GPUShaderModule = self._create_shader_module(options.code)
+        bindings: tuple[GPUShaderBinding, ...] = parse_shader_bindings(options.code, rules, options.entry_point)
+        return GPUShader(handle, options.stage, options.entry_point, bindings)
 
     def create_gpu_graphics_pipeline(self, options: GPUGraphicsPipelineOptions) -> GPUGraphicsPipeline:
         """지정한 상태와 셰이더로 그래픽스 파이프라인을 생성합니다.
@@ -305,8 +275,8 @@ class GPUDevice:
             생성된 그래픽스 파이프라인
 
         Raises:
-            ValueError: 컬러 타깃 설명이 비어 있거나 셰이더 단계·깊이 형식이 올바르지 않은 경우
-            RuntimeError: 네이티브 파이프라인 생성에 실패했거나 장치가 종료된 경우
+            ValueError: 컬러 타깃 설명이 비어 있거나 셰이더 단계·정점 입력·상태 설정이 올바르지 않은 경우
+            RuntimeError: 네이티브 파이프라인 생성에 실패했거나 필요한 기능을 장치가 지원하지 않거나 장치가 종료된 경우
         """
         if not options.color_targets:
             raise ValueError("그래픽스 파이프라인에는 하나 이상의 컬러 타깃 설명이 필요합니다.")
@@ -320,79 +290,79 @@ class GPUDevice:
         if options.depth_stencil_format is not None and not options.depth_stencil_format.is_depth_format:
             raise ValueError("깊이·스텐실 타깃에는 깊이 픽셀 형식만 지정할 수 있습니다.")
 
-        vertex_input, _buffer_array, _attribute_array = self._build_vertex_input(
-            options.vertex_buffer_descriptions, options.vertex_attributes
-        )
-        target_info, _target_array = self._build_target_info(options.color_targets, options.depth_stencil_format)
-        raster: SDL.GPURasterizerState = self._build_rasterizer_state(options.rasterizer_state)
-        depth: SDL.GPUDepthStencilState = self._build_depth_stencil_state(options.depth_stencil_state)
-        info: SDL.GPUGraphicsPipelineCreateInfo = SDL.GPUGraphicsPipelineCreateInfo(
-            vertex_shader=options.vertex_shader._native_handle,
-            fragment_shader=options.fragment_shader._native_handle,
-            vertex_input_state=vertex_input,
-            primitive_type=options.primitive_topology._to_sdl(),
-            rasterizer_state=raster,
-            depth_stencil_state=depth,
-            target_info=target_info,
-        )
-        handle: SDL.GPUGraphicsPipeline | None = SDL.CreateGPUGraphicsPipeline(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 그래픽스 파이프라인 생성에 실패했습니다. {_get_sdl_error()}")
+        native_device: wgpu.GPUDevice = self._native_device
+        depth_stencil: wgpu.DepthStencilState | None = None
+        if options.depth_stencil_format is not None:
+            depth_stencil = self._build_depth_stencil_state(
+                options.depth_stencil_format, options.depth_stencil_state, options.rasterizer_state
+            )
 
-        return GPUGraphicsPipeline(handle)
+        vertex: wgpu.VertexState = wgpu.VertexState(
+            module=options.vertex_shader._native_module,
+            entry_point=options.vertex_shader.entry_point,
+            buffers=self._build_vertex_buffers(options.vertex_buffer_descriptions, options.vertex_attributes),
+        )
+        fragment: wgpu.FragmentState = wgpu.FragmentState(
+            module=options.fragment_shader._native_module,
+            entry_point=options.fragment_shader.entry_point,
+            targets=[self._build_color_target(target) for target in options.color_targets],
+        )
+        primitive: dict[str, object] = self._build_primitive_state(options)
+        try:
+            binding_layout: GPUPipelineBindingLayout = self._binding_pool.create_layout(
+                (
+                    (wgpu.ShaderStage.VERTEX, options.vertex_shader._bindings),
+                    (wgpu.ShaderStage.FRAGMENT, options.fragment_shader._bindings),
+                )
+            )
+            handle: wgpu.GPURenderPipeline = native_device.create_render_pipeline(
+                layout=binding_layout.handle,
+                vertex=vertex,
+                primitive=primitive,
+                depth_stencil=depth_stencil,
+                fragment=fragment,
+            )
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 그래픽스 파이프라인 생성에 실패했습니다. {error}") from error
+
+        return GPUGraphicsPipeline(handle, binding_layout)
 
     def create_gpu_compute_pipeline(self, options: GPUComputePipelineOptions) -> GPUComputePipeline:
-        """컴퓨트 셰이더 바이트코드와 스레드 그룹 크기로 파이프라인을 생성합니다.
+        """WGSL 소스 코드로 컴퓨트 파이프라인을 생성합니다.
 
         Args:
-            options: 컴퓨트 셰이더 코드·형식·리소스 슬롯 수와 스레드 그룹 크기 옵션
+            options: 컴퓨트 셰이더 소스 코드와 진입점을 담은 생성 옵션
 
         Returns:
             생성된 컴퓨트 파이프라인
 
         Raises:
-            ValueError: 바이트코드·진입점이 비어 있거나 스레드 그룹 크기·슬롯 수가 올바르지 않은 경우
-            RuntimeError: 네이티브 파이프라인 생성에 실패했거나 장치가 종료된 경우
+            ValueError: 소스 코드·진입점 이름이 비어 있거나 리소스 선언이 배치 규칙에 맞지 않는 경우
+            RuntimeError: 셰이더 컴파일 또는 파이프라인 생성에 실패했거나 장치가 종료된 경우
         """
-        if not options.code:
-            raise ValueError("컴퓨트 셰이더 바이트코드가 비어 있습니다.")
+        if not options.code.strip():
+            raise ValueError("컴퓨트 셰이더 소스 코드가 비어 있습니다.")
 
         if not options.entry_point:
             raise ValueError("컴퓨트 셰이더 진입점 이름이 비어 있습니다.")
 
-        if options.threadcount_x <= 0 or options.threadcount_y <= 0 or options.threadcount_z <= 0:
-            raise ValueError("컴퓨트 스레드 그룹 크기는 모두 양수여야 합니다.")
-
-        self._validate_non_negative_counts(
-            options.num_samplers,
-            options.num_readonly_storage_textures,
-            options.num_readonly_storage_buffers,
-            options.num_readwrite_storage_textures,
-            options.num_readwrite_storage_buffers,
-            options.num_uniform_buffers,
+        native_device: wgpu.GPUDevice = self._native_device
+        module: wgpu.GPUShaderModule = self._create_shader_module(options.code)
+        bindings: tuple[GPUShaderBinding, ...] = parse_shader_bindings(
+            options.code, COMPUTE_BINDING_RULES, options.entry_point
         )
+        try:
+            binding_layout: GPUPipelineBindingLayout = self._binding_pool.create_layout(
+                ((wgpu.ShaderStage.COMPUTE, bindings),)
+            )
+            handle: wgpu.GPUComputePipeline = native_device.create_compute_pipeline(
+                layout=binding_layout.handle,
+                compute=wgpu.ProgrammableStage(module=module, entry_point=options.entry_point),
+            )
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 컴퓨트 파이프라인 생성에 실패했습니다. {error}") from error
 
-        native_code: object = (ctypes.c_uint8 * len(options.code)).from_buffer_copy(options.code)
-        info: SDL.GPUComputePipelineCreateInfo = SDL.GPUComputePipelineCreateInfo(
-            code_size=len(options.code),
-            code=native_code,
-            entrypoint=options.entry_point.encode("utf-8"),
-            format=options.shader_format._to_sdl(),
-            num_samplers=options.num_samplers,
-            num_readonly_storage_textures=options.num_readonly_storage_textures,
-            num_readonly_storage_buffers=options.num_readonly_storage_buffers,
-            num_readwrite_storage_textures=options.num_readwrite_storage_textures,
-            num_readwrite_storage_buffers=options.num_readwrite_storage_buffers,
-            num_uniform_buffers=options.num_uniform_buffers,
-            threadcount_x=options.threadcount_x,
-            threadcount_y=options.threadcount_y,
-            threadcount_z=options.threadcount_z,
-        )
-        handle: SDL.GPUComputePipeline | None = SDL.CreateGPUComputePipeline(self._native_handle, byref(info))
-        if not handle:
-            raise RuntimeError(f"GPU 컴퓨트 파이프라인 생성에 실패했습니다. {_get_sdl_error()}")
-
-        return GPUComputePipeline(handle)
+        return GPUComputePipeline(handle, binding_layout)
 
     def create_gpu_mesh(
         self,
@@ -414,10 +384,10 @@ class GPUDevice:
 
         Raises:
             ValueError: 정점 또는 인덱스 데이터가 간격·원소 크기의 양의 배수가 아닌 경우
-            RuntimeError: 버퍼 생성·전송 버퍼 매핑·명령 제출에 실패한 경우
+            RuntimeError: 버퍼 생성 또는 데이터 쓰기에 실패했거나 장치가 종료된 경우
 
         Note:
-            내부에서 복사 패스를 즉시 제출하며, 실패 시 생성한 임시·영구 버퍼를 정리합니다.
+            업로드한 데이터는 이후 제출하는 명령 버퍼부터 반영되며, 실패 시 생성한 버퍼를 정리합니다.
         """
         if vertex_stride <= 0 or not vertex_data or len(vertex_data) % vertex_stride != 0:
             raise ValueError("정점 데이터 크기가 정점 간격의 양의 배수가 아닙니다.")
@@ -429,63 +399,25 @@ class GPUDevice:
         vertex_buffer: GPUBuffer = self.create_gpu_buffer(
             GPUBufferOptions(usage=GPUBufferUsage.VERTEX, size=len(vertex_data))
         )
+        index_buffer: GPUBuffer | None = None
         try:
-            index_buffer: GPUBuffer = self.create_gpu_buffer(
-                GPUBufferOptions(usage=GPUBufferUsage.INDEX, size=len(index_data))
+            index_buffer = self.create_gpu_buffer(GPUBufferOptions(usage=GPUBufferUsage.INDEX, size=len(index_data)))
+            _write_native_buffer(self, vertex_buffer._native_buffer, 0, vertex_data)
+            _write_native_buffer(self, index_buffer._native_buffer, 0, index_data)
+            return GPUMesh(
+                GPUMeshOptions(
+                    vertex_buffer=vertex_buffer,
+                    vertex_stride=vertex_stride,
+                    index_buffer=index_buffer,
+                    index_element_size=index_element_size,
+                )
             )
         except BaseException:
             vertex_buffer.release(self)
+            if index_buffer is not None:
+                index_buffer.release(self)
+
             raise
-
-        vertex_upload: GPUTransferBuffer | None = None
-        index_upload: GPUTransferBuffer | None = None
-        try:
-            vertex_upload = self.create_gpu_transfer_buffer(
-                GPUTransferBufferOptions(usage=GPUTransferBufferUsage.UPLOAD, size=len(vertex_data))
-            )
-            index_upload = self.create_gpu_transfer_buffer(
-                GPUTransferBufferOptions(usage=GPUTransferBufferUsage.UPLOAD, size=len(index_data))
-            )
-            vertex_upload.write(self, vertex_data)
-            index_upload.write(self, index_data)
-            command_buffer: GPUCommandBuffer = self.create_gpu_command_buffer()
-            try:
-                with command_buffer.copy_pass() as copy_pass:
-                    copy_pass.upload_buffer(
-                        GPUTransferBufferLocation(vertex_upload),
-                        GPUBufferLocation(vertex_buffer),
-                        len(vertex_data),
-                    )
-                    copy_pass.upload_buffer(
-                        GPUTransferBufferLocation(index_upload),
-                        GPUBufferLocation(index_buffer),
-                        len(index_data),
-                    )
-
-                command_buffer.submit()
-            except BaseException:
-                if command_buffer.is_valid and not command_buffer.has_active_pass:
-                    command_buffer.cancel()
-
-                raise
-        except BaseException:
-            vertex_buffer.release(self)
-            index_buffer.release(self)
-            raise
-        finally:
-            if index_upload is not None:
-                index_upload.release(self)
-            if vertex_upload is not None:
-                vertex_upload.release(self)
-
-        return GPUMesh(
-            GPUMeshOptions(
-                vertex_buffer=vertex_buffer,
-                vertex_stride=vertex_stride,
-                index_buffer=index_buffer,
-                index_element_size=index_element_size,
-            )
-        )
 
     def create_gpu_command_buffer(self) -> GPUCommandBuffer:
         """명령 기록과 제출에 사용할 새 GPU 명령 버퍼를 획득합니다.
@@ -497,13 +429,15 @@ class GPUDevice:
             RuntimeError: 명령 버퍼 획득에 실패했거나 장치가 종료된 경우
 
         Note:
-            SDL3 GPU 명령 버퍼는 재사용할 수 없으며 한 번 제출하거나 취소해야 합니다.
+            GPU 명령 버퍼는 재사용할 수 없으며 한 번 제출하거나 취소해야 합니다.
         """
-        handle: SDL.GPUCommandBuffer | None = SDL.AcquireGPUCommandBuffer(self._native_handle)
-        if not handle:
-            raise RuntimeError(f"GPU 명령 버퍼 획득에 실패했습니다. {_get_sdl_error()}")
+        native_device: wgpu.GPUDevice = self._native_device
+        try:
+            encoder: wgpu.GPUCommandEncoder = native_device.create_command_encoder()
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 명령 버퍼 획득에 실패했습니다. {error}") from error
 
-        return GPUCommandBuffer(handle)
+        return GPUCommandBuffer(encoder, native_device.queue, self._binding_pool)
 
     def create_gpu_swap_chain(self, display: Display) -> GPUSwapChain:
         """지정한 플랫폼 창을 연결해 GPU 스왑 체인을 생성합니다.
@@ -515,16 +449,9 @@ class GPUDevice:
             창과 연결된 GPU 스왑 체인
 
         Raises:
-            RuntimeError: 창 연결, 형식 조회, 깊이 형식 선택에 실패했거나 장치가 종료된 경우
+            RuntimeError: 창 연결 또는 출력 형식 설정에 실패했거나 장치가 종료된 경우
         """
-        native_device: SDL.GPUDevice = self._native_handle
-        native_window: SDL.Window = display._native_handle
-        _check_sdl_result(SDL.ClaimWindowForGPUDevice(native_device, native_window), "GPU 장치에 창 연결")
-        try:
-            return GPUSwapChain(self, display)
-        except BaseException:
-            SDL.ReleaseWindowFromGPUDevice(native_device, native_window)
-            raise
+        return GPUSwapChain(self, display)
 
     def wait_for_idle(self) -> None:
         """장치에 제출된 모든 GPU 명령이 완료될 때까지 대기합니다.
@@ -532,7 +459,7 @@ class GPUDevice:
         Raises:
             RuntimeError: 대기에 실패했거나 장치가 이미 종료된 경우
         """
-        _check_sdl_result(SDL.WaitForGPUIdle(self._native_handle), "GPU 유휴 대기")
+        self._native_device.queue.on_submitted_work_done_sync()
 
     def wait_for_fences(self, fences: Sequence[GPUFence], *, wait_all: bool = True) -> None:
         """지정한 펜스 중 일부 또는 전체가 완료될 때까지 대기합니다.
@@ -547,10 +474,15 @@ class GPUDevice:
         if not fences:
             return
 
-        native_fences: list[SDL.GPUFence] = [fence._native_handle for fence in fences]
-        fence_array: object = (SDL.GPUFence * len(native_fences))(*native_fences)
-        success: bool = SDL.WaitForGPUFences(self._native_handle, wait_all, fence_array, len(native_fences))
-        _check_sdl_result(success, "GPU 펜스 대기")
+        if wait_all:
+            for fence in fences:
+                fence.wait(self)
+
+            return
+
+        # 여러 프로미스 중 하나만 기다리는 API가 없어 짧은 간격으로 완료 여부를 확인합니다.
+        while not any(fence.is_completed(self) for fence in fences):
+            time.sleep(self._FENCE_POLL_INTERVAL)
 
     def release(self) -> None:
         """네이티브 GPU 장치를 파괴합니다.
@@ -558,112 +490,133 @@ class GPUDevice:
         Note:
             장치를 닫기 전에 생성한 모든 리소스와 스왑 체인을 먼저 해제해야 합니다.
         """
-        handle: SDL.GPUDevice | None = self._handle
+        handle: wgpu.GPUDevice | None = self._handle
         if handle is None:
             return
 
-        SDL.DestroyGPUDevice(handle)
+        self._binding_pool.release()
+        handle.destroy()
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUDevice:
+    def _native_device(self) -> wgpu.GPUDevice:
         if self._handle is None:
             raise RuntimeError("GPU 장치가 이미 종료되었습니다.")
 
         return self._handle
 
-    @staticmethod
-    def _validate_non_negative_counts(*counts: int) -> None:
-        if any(count < 0 for count in counts):
-            raise ValueError("셰이더 리소스 슬롯 수는 0 이상이어야 합니다.")
+    def _create_native_buffer(self, size: int, usage: int) -> wgpu.GPUBuffer:
+        native_device: wgpu.GPUDevice = self._native_device
+        try:
+            # 정렬되지 않은 크기의 버퍼도 끝까지 복사할 수 있도록 할당 크기를 복사 정렬에 맞춰 올립니다.
+            return native_device.create_buffer(size=_align_copy_size(size), usage=usage)
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 버퍼 생성에 실패했습니다. {error}") from error
+
+    def _create_shader_module(self, code: str) -> wgpu.GPUShaderModule:
+        try:
+            return self._native_device.create_shader_module(code=code)
+        except wgpu.GPUError as error:
+            raise RuntimeError(f"GPU 셰이더 생성에 실패했습니다. {error}") from error
+
+    def _build_primitive_state(self, options: GPUGraphicsPipelineOptions) -> dict[str, object]:
+        state: GPURasterizerState = options.rasterizer_state
+        if not state.enable_depth_clip:
+            raise ValueError("wgpu 백엔드에서는 깊이 클리핑을 끌 수 없습니다.")
+
+        if state.fill_mode is GPUFillMode.LINE and "polygon-mode-line" not in self._native_device.features:
+            raise RuntimeError("현재 GPU 장치가 와이어프레임 채움 모드를 지원하지 않습니다.")
+
+        # wgpu 확장 항목인 polygon_mode는 구조체에 없고 사전으로만 전달할 수 있습니다.
+        primitive: dict[str, object] = {
+            "topology": options.primitive_topology._to_wgpu(),
+            "front_face": state.front_face._to_wgpu(),
+            "cull_mode": state.cull_mode._to_wgpu(),
+            "polygon_mode": state.fill_mode._to_wgpu(),
+        }
+        if options.strip_index_element_size is None:
+            return primitive
+
+        if options.primitive_topology not in (GPUPrimitiveTopology.TRIANGLE_STRIP, GPUPrimitiveTopology.LINE_STRIP):
+            raise ValueError("strip_index_element_size는 띠 형태의 도형에만 지정할 수 있습니다.")
+
+        primitive["strip_index_format"] = options.strip_index_element_size._to_wgpu()
+        return primitive
 
     @staticmethod
-    def _build_vertex_input(
+    def _build_vertex_buffers(
         buffer_descriptions: Sequence[GPUVertexBufferDescription],
         attributes: Sequence[GPUVertexAttribute],
-    ) -> tuple[SDL.GPUVertexInputState, object, object]:
-        native_buffers: list[SDL.GPUVertexBufferDescription] = [
-            SDL.GPUVertexBufferDescription(
-                slot=desc.slot,
-                pitch=desc.pitch,
-                input_rate=desc.input_rate._to_sdl(),
-                instance_step_rate=desc.instance_step_rate,
+    ) -> list[wgpu.VertexBufferLayout]:
+        descriptions: list[GPUVertexBufferDescription] = sorted(buffer_descriptions, key=lambda desc: desc.slot)
+        # wgpu는 목록의 순서를 슬롯 번호로 사용하므로 빈 슬롯을 표현할 수 없습니다.
+        if [desc.slot for desc in descriptions] != list(range(len(descriptions))):
+            raise ValueError("정점 버퍼 슬롯 번호는 0부터 중복 없이 연속되어야 합니다.")
+
+        if any(not 0 <= attr.buffer_slot < len(descriptions) for attr in attributes):
+            raise ValueError("정점 속성이 정의되지 않은 정점 버퍼 슬롯을 참조합니다.")
+
+        return [
+            wgpu.VertexBufferLayout(
+                array_stride=desc.pitch,
+                step_mode=desc.input_rate._to_wgpu(),
+                attributes=[
+                    wgpu.VertexAttribute(
+                        format=attr.element_format._to_wgpu(),
+                        offset=attr.offset,
+                        shader_location=attr.location,
+                    )
+                    for attr in attributes
+                    if attr.buffer_slot == desc.slot
+                ],
             )
-            for desc in buffer_descriptions
+            for desc in descriptions
         ]
-        native_attributes: list[SDL.GPUVertexAttribute] = [
-            SDL.GPUVertexAttribute(
-                location=attr.location,
-                buffer_slot=attr.buffer_slot,
-                format=attr.element_format._to_sdl(),
-                offset=attr.offset,
-            )
-            for attr in attributes
-        ]
-        buffer_array: object = (
-            (SDL.GPUVertexBufferDescription * len(native_buffers))(*native_buffers) if native_buffers else None
-        )
-        attribute_array: object = (
-            (SDL.GPUVertexAttribute * len(native_attributes))(*native_attributes) if native_attributes else None
-        )
-        vertex_input: SDL.GPUVertexInputState = SDL.GPUVertexInputState(
-            vertex_buffer_descriptions=buffer_array,
-            num_vertex_buffers=len(native_buffers),
-            vertex_attributes=attribute_array,
-            num_vertex_attributes=len(native_attributes),
-        )
-        return vertex_input, buffer_array, attribute_array
 
     @staticmethod
-    def _build_target_info(
-        color_targets: Sequence[GPUColorTargetDescription],
-        depth_stencil_format: GPUTextureFormat | None,
-    ) -> tuple[SDL.GPUGraphicsPipelineTargetInfo, object]:
-        native_targets: list[SDL.GPUColorTargetDescription] = [
-            SDL.GPUColorTargetDescription(
-                format=target.texture_format._to_sdl(),
-                blend_state=SDL.GPUColorTargetBlendState(
-                    src_color_blendfactor=target.blend_state.src_color_blendfactor._to_sdl(),
-                    dst_color_blendfactor=target.blend_state.dst_color_blendfactor._to_sdl(),
-                    color_blend_op=target.blend_state.color_blend_op._to_sdl(),
-                    src_alpha_blendfactor=target.blend_state.src_alpha_blendfactor._to_sdl(),
-                    dst_alpha_blendfactor=target.blend_state.dst_alpha_blendfactor._to_sdl(),
-                    alpha_blend_op=target.blend_state.alpha_blend_op._to_sdl(),
-                    enable_blend=target.blend_state.enable_blend,
+    def _build_color_target(target: GPUColorTargetDescription) -> wgpu.ColorTargetState:
+        state: GPUColorTargetBlendState = target.blend_state
+        if not state.enable_blend:
+            return wgpu.ColorTargetState(format=target.texture_format._to_wgpu())
+
+        return wgpu.ColorTargetState(
+            format=target.texture_format._to_wgpu(),
+            blend=wgpu.BlendState(
+                color=wgpu.BlendComponent(
+                    operation=state.color_blend_op._to_wgpu(),
+                    src_factor=state.src_color_blendfactor._to_wgpu(),
+                    dst_factor=state.dst_color_blendfactor._to_wgpu(),
                 ),
-            )
-            for target in color_targets
-        ]
-        target_array: object = (SDL.GPUColorTargetDescription * len(native_targets))(*native_targets)
-        depth_format: GPUTextureFormat = (
-            depth_stencil_format if depth_stencil_format is not None else GPUTextureFormat.INVALID
-        )
-        target_info: SDL.GPUGraphicsPipelineTargetInfo = SDL.GPUGraphicsPipelineTargetInfo(
-            color_target_descriptions=target_array,
-            num_color_targets=len(native_targets),
-            depth_stencil_format=depth_format._to_sdl(),
-            has_depth_stencil_target=depth_stencil_format is not None,
-        )
-        return target_info, target_array
-
-    @staticmethod
-    def _build_rasterizer_state(state: GPURasterizerState) -> SDL.GPURasterizerState:
-        return SDL.GPURasterizerState(
-            fill_mode=state.fill_mode._to_sdl(),
-            cull_mode=state.cull_mode._to_sdl(),
-            front_face=state.front_face._to_sdl(),
-            depth_bias_constant_factor=state.depth_bias_constant_factor,
-            depth_bias_clamp=state.depth_bias_clamp,
-            depth_bias_slope_factor=state.depth_bias_slope_factor,
-            enable_depth_bias=state.enable_depth_bias,
-            enable_depth_clip=state.enable_depth_clip,
+                alpha=wgpu.BlendComponent(
+                    operation=state.alpha_blend_op._to_wgpu(),
+                    src_factor=state.src_alpha_blendfactor._to_wgpu(),
+                    dst_factor=state.dst_alpha_blendfactor._to_wgpu(),
+                ),
+            ),
         )
 
     @staticmethod
-    def _build_depth_stencil_state(state: GPUDepthStencilState) -> SDL.GPUDepthStencilState:
-        return SDL.GPUDepthStencilState(
-            compare_op=state.compare_op._to_sdl(),
-            enable_depth_test=state.enable_depth_test,
-            enable_depth_write=state.enable_depth_write,
-            enable_stencil_test=state.enable_stencil_test,
+    def _build_depth_stencil_state(
+        depth_format: GPUTextureFormat,
+        state: GPUDepthStencilState,
+        rasterizer: GPURasterizerState,
+    ) -> wgpu.DepthStencilState:
+        if state.enable_stencil_test:
+            raise ValueError("스텐실 테스트는 아직 지원하지 않습니다.")
+
+        native: wgpu.DepthStencilState = wgpu.DepthStencilState(
+            format=depth_format._to_wgpu(),
+            depth_write_enabled=False,
+            depth_compare="always",
         )
+        # 깊이 테스트를 끄면 쓰기 설정과 관계없이 깊이 버퍼에 기록하지 않습니다.
+        if state.enable_depth_test:
+            native.depth_write_enabled = state.enable_depth_write
+            native.depth_compare = state.compare_op._to_wgpu()
+
+        if rasterizer.enable_depth_bias:
+            native.depth_bias = rasterizer.depth_bias_constant_factor
+            native.depth_bias_slope_scale = rasterizer.depth_bias_slope_factor
+            native.depth_bias_clamp = rasterizer.depth_bias_clamp
+
+        return native

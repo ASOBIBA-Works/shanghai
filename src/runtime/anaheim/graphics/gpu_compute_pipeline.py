@@ -1,69 +1,49 @@
-"""SDL3 GPU 컴퓨트 파이프라인 상태 객체와 생성 옵션을 정의합니다."""
+"""GPU 컴퓨트 파이프라인 상태 객체와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, override
 
-from .._dependencies import SDL
 from .gpu_resource import GPUResource
-from .gpu_types import GPUShaderFormat
 
 if TYPE_CHECKING:
+    import wgpu
+
+    from .gpu_binding_state import GPUPipelineBindingLayout
     from .gpu_device import GPUDevice
 
 
 @dataclass(frozen=True, slots=True)
 class GPUComputePipelineOptions:
-    """컴퓨트 파이프라인 생성 옵션을 정의합니다."""
+    """컴퓨트 파이프라인 생성 옵션을 정의합니다.
 
-    code: bytes
-    """컴파일된 컴퓨트 셰이더 바이트코드 또는 소스 바이트열."""
+    Note:
+        읽기 전용 저장 버퍼 슬롯 n은 @group(0) @binding(32 + n)에 선언합니다.
+        읽기/쓰기 저장 버퍼 슬롯 n은 @group(1) @binding(n)에, 유니폼 슬롯 n은 @group(2) @binding(n)에 선언합니다.
+        선언한 리소스 중 진입점이 사용하는 것만 바인딩하면 됩니다.
+        스레드 그룹 크기는 소스의 @workgroup_size로 지정합니다.
+    """
 
-    shader_format: GPUShaderFormat
-    """셰이더 바이트코드 형식."""
-
-    threadcount_x: int
-    """스레드 그룹 X축 크기."""
-
-    threadcount_y: int = 1
-    """스레드 그룹 Y축 크기."""
-
-    threadcount_z: int = 1
-    """스레드 그룹 Z축 크기."""
+    code: str
+    """WGSL 컴퓨트 셰이더 소스 코드."""
 
     entry_point: str = "main"
     """셰이더 진입점 함수 이름."""
 
-    num_samplers: int = 0
-    """샘플러 슬롯 수."""
-
-    num_readonly_storage_textures: int = 0
-    """읽기 전용 저장 텍스처 슬롯 수."""
-
-    num_readonly_storage_buffers: int = 0
-    """읽기 전용 저장 버퍼 슬롯 수."""
-
-    num_readwrite_storage_textures: int = 0
-    """읽기/쓰기 저장 텍스처 슬롯 수."""
-
-    num_readwrite_storage_buffers: int = 0
-    """읽기/쓰기 저장 버퍼 슬롯 수."""
-
-    num_uniform_buffers: int = 0
-    """유니폼 버퍼 슬롯 수."""
-
 
 class GPUComputePipeline(GPUResource):
-    """생성된 SDL3 GPU 컴퓨트 파이프라인 상태 객체를 관리합니다."""
+    """생성된 GPU 컴퓨트 파이프라인 상태 객체를 관리합니다."""
 
-    def __init__(self, handle: SDL.GPUComputePipeline) -> None:
+    def __init__(self, handle: wgpu.GPUComputePipeline, binding_layout: GPUPipelineBindingLayout) -> None:
         """생성된 네이티브 컴퓨트 파이프라인 핸들을 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 컴퓨트 파이프라인 네이티브 핸들
+            handle: 소유할 wgpu 컴퓨트 파이프라인
+            binding_layout: 셰이더가 사용하는 리소스 바인딩 배치
         """
-        self._handle: SDL.GPUComputePipeline | None = handle
+        self._handle: wgpu.GPUComputePipeline | None = handle
+        self._binding_layout: GPUPipelineBindingLayout = binding_layout
 
     @property
     @override
@@ -80,17 +60,13 @@ class GPUComputePipeline(GPUResource):
 
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
-            해당 파이프라인을 바인딩한 명령 버퍼가 실행 중이면 완료 후 호출해야 합니다.
+            이미 기록한 명령은 해당 파이프라인을 해제해도 영향을 받지 않습니다.
         """
-        handle: SDL.GPUComputePipeline | None = self._handle
-        if handle is None:
-            return
-
-        SDL.ReleaseGPUComputePipeline(device._native_handle, handle)
+        # wgpu 파이프라인에는 destroy()가 없어 참조를 놓으면 네이티브 파이프라인이 해제됩니다.
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUComputePipeline:
+    def _native_pipeline(self) -> wgpu.GPUComputePipeline:
         if self._handle is None:
             raise RuntimeError("GPU 컴퓨트 파이프라인이 이미 해제되었습니다.")
 

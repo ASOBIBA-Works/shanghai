@@ -1,17 +1,133 @@
-"""SDL3 GPU 텍스처 리소스와 생성 옵션을 정의합니다."""
+"""GPU 텍스처 리소스와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, IntFlag, auto
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, ClassVar, override
 
-from .._dependencies import SDL
+import wgpu
+
 from .gpu_resource import GPUResource
-from .gpu_types import GPUTextureFormat, _enum_from_sdl, _enum_to_sdl
 
 if TYPE_CHECKING:
     from .gpu_device import GPUDevice
+
+
+class GPUTextureFormat(Enum):
+    """텍스처와 렌더 타깃의 픽셀 형식을 정의합니다."""
+
+    INVALID = auto()
+    """유효하지 않은 픽셀 형식을 의미합니다."""
+
+    R8G8B8A8_UNORM = auto()
+    """선형 RGBA 8비트 정규화 형식을 의미합니다."""
+
+    B8G8R8A8_UNORM = auto()
+    """선형 BGRA 8비트 정규화 형식을 의미합니다."""
+
+    R8G8B8A8_UNORM_SRGB = auto()
+    """sRGB RGBA 8비트 정규화 형식을 의미합니다."""
+
+    B8G8R8A8_UNORM_SRGB = auto()
+    """sRGB BGRA 8비트 정규화 형식을 의미합니다."""
+
+    D16_UNORM = auto()
+    """16비트 정규화 깊이 형식을 의미합니다."""
+
+    D24_UNORM = auto()
+    """24비트 정규화 깊이 형식을 의미합니다."""
+
+    D32_FLOAT = auto()
+    """32비트 부동소수점 깊이 형식을 의미합니다."""
+
+    D24_UNORM_S8_UINT = auto()
+    """24비트 깊이와 8비트 스텐실 혼합 형식을 의미합니다."""
+
+    D32_FLOAT_S8_UINT = auto()
+    """32비트 부동소수점 깊이와 8비트 스텐실 혼합 형식을 의미합니다."""
+
+    @property
+    def is_depth_format(self) -> bool:
+        """깊이 또는 깊이·스텐실 픽셀 형식인지 반환합니다."""
+        return self in (
+            GPUTextureFormat.D16_UNORM,
+            GPUTextureFormat.D24_UNORM,
+            GPUTextureFormat.D32_FLOAT,
+            GPUTextureFormat.D24_UNORM_S8_UINT,
+            GPUTextureFormat.D32_FLOAT_S8_UINT,
+        )
+
+    @property
+    def has_stencil(self) -> bool:
+        """스텐실 성분을 포함하는 픽셀 형식인지 반환합니다."""
+        return self in (GPUTextureFormat.D24_UNORM_S8_UINT, GPUTextureFormat.D32_FLOAT_S8_UINT)
+
+    @property
+    def _transfer_pixel_size(self) -> int:
+        size: int | None = _TRANSFER_PIXEL_SIZES.get(self)
+        if size is None:
+            raise ValueError(f"버퍼와 주고받을 수 없는 텍스처 형식입니다: {self.name}")
+
+        return size
+
+    @classmethod
+    def _from_wgpu(cls, value: str) -> GPUTextureFormat:
+        match value:
+            case "rgba8unorm":
+                return cls.R8G8B8A8_UNORM
+            case "bgra8unorm":
+                return cls.B8G8R8A8_UNORM
+            case "rgba8unorm-srgb":
+                return cls.R8G8B8A8_UNORM_SRGB
+            case "bgra8unorm-srgb":
+                return cls.B8G8R8A8_UNORM_SRGB
+            case "depth16unorm":
+                return cls.D16_UNORM
+            case "depth24plus":
+                return cls.D24_UNORM
+            case "depth32float":
+                return cls.D32_FLOAT
+            case "depth24plus-stencil8":
+                return cls.D24_UNORM_S8_UINT
+            case "depth32float-stencil8":
+                return cls.D32_FLOAT_S8_UINT
+            case _:
+                raise ValueError(f"지원하지 않는 wgpu 텍스처 형식입니다: {value}")
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUTextureFormat.R8G8B8A8_UNORM:
+                return "rgba8unorm"
+            case GPUTextureFormat.B8G8R8A8_UNORM:
+                return "bgra8unorm"
+            case GPUTextureFormat.R8G8B8A8_UNORM_SRGB:
+                return "rgba8unorm-srgb"
+            case GPUTextureFormat.B8G8R8A8_UNORM_SRGB:
+                return "bgra8unorm-srgb"
+            case GPUTextureFormat.D16_UNORM:
+                return "depth16unorm"
+            case GPUTextureFormat.D24_UNORM:
+                return "depth24plus"
+            case GPUTextureFormat.D32_FLOAT:
+                return "depth32float"
+            case GPUTextureFormat.D24_UNORM_S8_UINT:
+                return "depth24plus-stencil8"
+            case GPUTextureFormat.D32_FLOAT_S8_UINT:
+                return "depth32float-stencil8"
+            case _:
+                raise ValueError(f"wgpu에서 지원하지 않는 열거형 값입니다: {self}")
+
+
+# 내부 메모리 배치가 정해지지 않은 24비트 깊이와 스텐실 혼합 형식은 wgpu에서 버퍼로 복사할 수 없습니다.
+_TRANSFER_PIXEL_SIZES: dict[GPUTextureFormat, int] = {
+    GPUTextureFormat.R8G8B8A8_UNORM: 4,
+    GPUTextureFormat.B8G8R8A8_UNORM: 4,
+    GPUTextureFormat.R8G8B8A8_UNORM_SRGB: 4,
+    GPUTextureFormat.B8G8R8A8_UNORM_SRGB: 4,
+    GPUTextureFormat.D16_UNORM: 2,
+    GPUTextureFormat.D32_FLOAT: 4,
+}
 
 
 class GPUTextureType(Enum):
@@ -32,21 +148,9 @@ class GPUTextureType(Enum):
     CUBE_ARRAY = auto()
     """큐브맵 텍스처 배열을 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, value: int) -> GPUTextureType:
-        return _enum_from_sdl(cls, _TEXTURE_TYPE_MAP, value, "텍스처 유형")
-
-    def _to_sdl(self) -> int:
-        return _enum_to_sdl(_TEXTURE_TYPE_MAP, self)
-
-
-_TEXTURE_TYPE_MAP: tuple[tuple[GPUTextureType, str], ...] = (
-    (GPUTextureType.TEXTURE_2D, "GPU_TEXTURETYPE_2D"),
-    (GPUTextureType.TEXTURE_2D_ARRAY, "GPU_TEXTURETYPE_2D_ARRAY"),
-    (GPUTextureType.TEXTURE_3D, "GPU_TEXTURETYPE_3D"),
-    (GPUTextureType.CUBE, "GPU_TEXTURETYPE_CUBE"),
-    (GPUTextureType.CUBE_ARRAY, "GPU_TEXTURETYPE_CUBE_ARRAY"),
-)
+    def _to_wgpu(self) -> str:
+        # wgpu에서 배열과 큐브맵은 2차원 텍스처이며 해석 방식은 뷰를 만들 때 지정합니다.
+        return "3d" if self is GPUTextureType.TEXTURE_3D else "2d"
 
 
 class GPUTextureUsage(IntFlag):
@@ -70,36 +174,21 @@ class GPUTextureUsage(IntFlag):
     COMPUTE_STORAGE_WRITE = 1 << 5
     """컴퓨트 셰이더 읽기/쓰기 저장 텍스처 용도를 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, mask: int) -> GPUTextureUsage:
-        result: GPUTextureUsage = cls(0)
-        mapping: tuple[tuple[str, GPUTextureUsage], ...] = (
-            ("GPU_TEXTUREUSAGE_SAMPLER", cls.SAMPLER),
-            ("GPU_TEXTUREUSAGE_COLOR_TARGET", cls.COLOR_TARGET),
-            ("GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET", cls.DEPTH_STENCIL_TARGET),
-            ("GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ", cls.GRAPHICS_STORAGE_READ),
-            ("GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ", cls.COMPUTE_STORAGE_READ),
-            ("GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE", cls.COMPUTE_STORAGE_WRITE),
-        )
-        for symbol, flag in mapping:
-            if mask & int(getattr(SDL, symbol)):
-                result |= flag
+    def _to_wgpu(self) -> int:
+        # 복사 용도를 따로 선언하지 않는 공개 API에서도 복사 패스를 쓸 수 있도록 항상 허용합니다.
+        result: int = wgpu.TextureUsage.COPY_SRC | wgpu.TextureUsage.COPY_DST
+        if self & GPUTextureUsage.SAMPLER:
+            result |= wgpu.TextureUsage.TEXTURE_BINDING
+        if self & (GPUTextureUsage.COLOR_TARGET | GPUTextureUsage.DEPTH_STENCIL_TARGET):
+            result |= wgpu.TextureUsage.RENDER_ATTACHMENT
 
-        return result
-
-    def _to_sdl(self) -> int:
-        result: int = 0
-        mapping: tuple[tuple[GPUTextureUsage, str], ...] = (
-            (GPUTextureUsage.SAMPLER, "GPU_TEXTUREUSAGE_SAMPLER"),
-            (GPUTextureUsage.COLOR_TARGET, "GPU_TEXTUREUSAGE_COLOR_TARGET"),
-            (GPUTextureUsage.DEPTH_STENCIL_TARGET, "GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET"),
-            (GPUTextureUsage.GRAPHICS_STORAGE_READ, "GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ"),
-            (GPUTextureUsage.COMPUTE_STORAGE_READ, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ"),
-            (GPUTextureUsage.COMPUTE_STORAGE_WRITE, "GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE"),
+        storage: GPUTextureUsage = (
+            GPUTextureUsage.GRAPHICS_STORAGE_READ
+            | GPUTextureUsage.COMPUTE_STORAGE_READ
+            | GPUTextureUsage.COMPUTE_STORAGE_WRITE
         )
-        for flag, symbol in mapping:
-            if self & flag:
-                result |= int(getattr(SDL, symbol))
+        if self & storage:
+            result |= wgpu.TextureUsage.STORAGE_BINDING
 
         return result
 
@@ -133,14 +222,28 @@ class GPUTextureOptions:
 class GPUTexture(GPUResource):
     """GPU 장치에 생성된 텍스처의 수명과 메타데이터를 관리합니다."""
 
-    def __init__(self, handle: SDL.GPUTexture, options: GPUTextureOptions) -> None:
+    _VIEW_DIMENSIONS: ClassVar[dict[GPUTextureType, str]] = {
+        GPUTextureType.TEXTURE_2D: "2d",
+        GPUTextureType.TEXTURE_2D_ARRAY: "2d-array",
+        GPUTextureType.TEXTURE_3D: "3d",
+        GPUTextureType.CUBE: "cube",
+        GPUTextureType.CUBE_ARRAY: "cube-array",
+    }
+
+    _DEPTH_VIEW_FORMATS: ClassVar[dict[GPUTextureFormat, GPUTextureFormat]] = {
+        GPUTextureFormat.D24_UNORM_S8_UINT: GPUTextureFormat.D24_UNORM,
+        GPUTextureFormat.D32_FLOAT_S8_UINT: GPUTextureFormat.D32_FLOAT,
+    }
+
+    def __init__(self, handle: wgpu.GPUTexture, options: GPUTextureOptions) -> None:
         """생성된 네이티브 텍스처 핸들을 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 텍스처 네이티브 핸들
+            handle: 소유할 wgpu 텍스처
             options: 유형·크기·픽셀 형식·용도·밉맵·레이어/깊이 옵션
         """
-        self._handle: SDL.GPUTexture | None = handle
+        self._handle: wgpu.GPUTexture | None = handle
+        self._sampled_view: wgpu.GPUTextureView | None = None
         self._options: GPUTextureOptions = options
 
     @property
@@ -216,16 +319,35 @@ class GPUTexture(GPUResource):
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
             해당 텍스처를 참조하는 렌더·복사 패스와 GPU 작업이 끝난 뒤 호출해야 합니다.
         """
-        handle: SDL.GPUTexture | None = self._handle
+        handle: wgpu.GPUTexture | None = self._handle
         if handle is None:
             return
 
-        SDL.ReleaseGPUTexture(device._native_handle, handle)
+        handle.destroy()
         self._handle = None
+        self._sampled_view = None
 
     @property
-    def _native_handle(self) -> SDL.GPUTexture:
+    def _native_texture(self) -> wgpu.GPUTexture:
         if self._handle is None:
             raise RuntimeError("GPU 텍스처가 이미 해제되었습니다.")
 
         return self._handle
+
+    @property
+    def _native_sampled_view(self) -> wgpu.GPUTextureView:
+        texture: wgpu.GPUTexture = self._native_texture
+        if self._sampled_view is None:
+            texture_format: GPUTextureFormat = self._options.texture_format
+            # 셰이더는 깊이와 스텐실을 한 뷰로 함께 읽을 수 없으므로 깊이만 노출합니다.
+            view_format: GPUTextureFormat = self._DEPTH_VIEW_FORMATS.get(texture_format, texture_format)
+            try:
+                self._sampled_view = texture.create_view(
+                    format=view_format._to_wgpu(),
+                    dimension=self._VIEW_DIMENSIONS[self._options.texture_type],
+                    aspect="depth-only" if texture_format.has_stencil else "all",
+                )
+            except wgpu.GPUError as error:
+                raise RuntimeError(f"GPU 텍스처 뷰 생성에 실패했습니다. {error}") from error
+
+        return self._sampled_view

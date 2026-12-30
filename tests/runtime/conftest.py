@@ -1,15 +1,24 @@
-"""플랫폼 디스플레이 테스트에서 공유하는 모의 SDL3 픽스처를 제공합니다."""
+"""런타임 테스트에서 공유하는 모의 SDL3와 GPU 장치 픽스처를 제공합니다."""
 
 from __future__ import annotations
 
+import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, cast
 
 import pytest
+import wgpu
 
 from anaheim._dependencies import _sdl3_helpers as sdl3_helpers_module
+from anaheim.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
 from anaheim.platform import display as display_module
 from anaheim.platform import display_subsystem as display_subsystem_module
+
+from .gpu_helpers import GPUTester
+
+_GPU_BACKENDS: dict[str, tuple[str, ...]] = {"win32": ("Vulkan", "D3D12"), "darwin": ("Metal",)}
+"""운영체제별로 검증할 wgpu 백엔드 이름이며, 목록에 없으면 Vulkan만 검증합니다."""
 
 
 class MockCDataInt:
@@ -49,6 +58,7 @@ class MockSDL:
     WINDOW_HIDDEN: int = 0x08
     WINDOW_RESIZABLE: int = 0x20
     WINDOW_BORDERLESS: int = 0x10
+    WINDOW_MINIMIZED: int = 0x40
     WINDOW_ALWAYS_ON_TOP: int = 0x10000
 
     def __init__(self) -> None:
@@ -152,6 +162,16 @@ class MockSDL:
     def GetWindowSize(self, window: object, w: object, h: object) -> bool:
         self.calls.append(("GetWindowSize", str(id(window))))
         if not self.results.get("GetWindowSize", True):
+            return False
+
+        width, height = self.windows[window].size
+        _set_c_int(w, width)
+        _set_c_int(h, height)
+        return True
+
+    def GetWindowSizeInPixels(self, window: object, w: object, h: object) -> bool:
+        self.calls.append(("GetWindowSizeInPixels", str(id(window))))
+        if not self.results.get("GetWindowSizeInPixels", True):
             return False
 
         width, height = self.windows[window].size
@@ -270,3 +290,29 @@ def mock_sdl(monkeypatch: pytest.MonkeyPatch) -> MockSDL:
     monkeypatch.setattr(display_subsystem_module, "SDL", sdl)
     monkeypatch.setattr(sdl3_helpers_module, "SDL", sdl)
     return sdl
+
+
+@pytest.fixture(scope="session", params=_GPU_BACKENDS.get(sys.platform, ("Vulkan",)))
+def gpu_backend(request: pytest.FixtureRequest) -> str:
+    """현재 환경에서 사용할 수 있는 wgpu 백엔드 이름을 차례로 제공합니다."""
+    backend: str = request.param
+    available: set[str] = {adapter.info["backend_type"] for adapter in wgpu.gpu.enumerate_adapters_sync()}
+    if backend not in available:
+        pytest.skip(f"{backend} 어댑터가 없는 환경입니다.")
+
+    return backend
+
+
+@pytest.fixture(scope="module")
+def gpu_device(gpu_backend: str) -> Iterator[GPUDevice]:
+    """모듈 안의 테스트가 공유하는 실제 GPU 장치를 제공합니다."""
+    device: GPUDevice = RenderSubsystem()._create_device(GPUDeviceOptions(driver_name=gpu_backend))
+    yield device
+    device.wait_for_idle()
+    device.release()
+
+
+@pytest.fixture(scope="module")
+def gpu(gpu_device: GPUDevice) -> GPUTester:
+    """공유 GPU 장치를 사용하는 검증 도우미를 제공합니다."""
+    return GPUTester(gpu_device)

@@ -1,9 +1,6 @@
-"""GPUDevice와 하위 리소스·스왑 체인·메시·펜스 래퍼의 동작을 검증합니다."""
+"""GPU 장치와 리소스의 생성, 옵션 검증, 해제를 실제 GPU 장치로 검증합니다."""
 
 from __future__ import annotations
-
-import ctypes
-from typing import cast
 
 import pytest
 
@@ -11,272 +8,165 @@ from anaheim.graphics import (
     GPUBuffer,
     GPUBufferOptions,
     GPUBufferUsage,
-    GPUColorTargetDescription,
-    GPUComputePipeline,
-    GPUComputePipelineOptions,
     GPUDevice,
     GPUDeviceOptions,
-    GPUGraphicsPipeline,
-    GPUGraphicsPipelineOptions,
     GPUIndexElementSize,
     GPUMesh,
     GPUSampler,
-    GPUShader,
-    GPUShaderFormat,
-    GPUShaderOptions,
-    GPUShaderStage,
-    GPUSwapChain,
     GPUTarget,
     GPUTexture,
     GPUTextureFormat,
-    GPUTextureOptions,
     GPUTextureType,
     GPUTextureUsage,
-    GPUTransferBuffer,
     GPUTransferBufferOptions,
     GPUTransferBufferUsage,
+    RenderSubsystem,
 )
-from anaheim.platform import Display
+from anaheim.graphics import gpu_device as gpu_device_module
 
-from .conftest import MockSDL
-from .mock_gpu_sdl import MockGPUSDL, patch_gpu_sdl
-
-
-@pytest.fixture
-def mock_gpu_sdl(monkeypatch: pytest.MonkeyPatch) -> MockGPUSDL:
-    """graphics 모듈용 모의 SDL3 GPU 픽스처를 제공합니다."""
-    return patch_gpu_sdl(monkeypatch)
+from .gpu_helpers import GPUTester
 
 
-def _make_display(mock_sdl: MockSDL) -> Display:
-    handle: object = mock_sdl.add_window(window_id=1)
-    return Display(handle)  # type: ignore[arg-type]
-
-
-def test_device_create_properties_wait_and_idempotent_close(mock_gpu_sdl: MockGPUSDL) -> None:
-    """GPUDevice 생성·조회·대기·중복 종료 안전성을 검증합니다."""
-    device: GPUDevice = GPUDevice.create(GPUDeviceOptions(debug_mode=True, driver_name="mock"))
+def test_device_properties_and_idempotent_release(gpu_backend: str) -> None:
+    """장치 정보 조회, 중복 해제와 해제 이후 사용 거부를 검증합니다."""
+    device: GPUDevice = RenderSubsystem()._create_device(GPUDeviceOptions(driver_name=gpu_backend))
     assert device.is_valid
-    assert device.driver_name == "mock-gpu"
-    assert device.shader_formats == (GPUShaderFormat.DXIL | GPUShaderFormat.SPIRV)
-    assert device.supports_texture_format(GPUTextureFormat.D32_FLOAT, GPUTextureUsage.DEPTH_STENCIL_TARGET)
-    assert not device.supports_texture_format(GPUTextureFormat.D16_UNORM, GPUTextureUsage.DEPTH_STENCIL_TARGET)
+    assert device.driver_name == gpu_backend
+    assert device.adapter_name
 
+    fence = device.create_gpu_command_buffer().submit_and_acquire_fence()
     device.wait_for_idle()
     device.release()
     device.release()
     assert not device.is_valid
-    assert sum(1 for call in mock_gpu_sdl.calls if call[0] == "DestroyGPUDevice") == 1
+    with pytest.raises(RuntimeError, match="이미 종료"):
+        device.create_gpu_buffer(GPUBufferOptions(GPUBufferUsage.VERTEX, 4))
+    with pytest.raises(RuntimeError, match="이미 종료"):
+        fence.is_completed(device)
 
 
-def test_buffer_transfer_round_trip_and_validation(mock_gpu_sdl: MockGPUSDL) -> None:
-    """GPUBuffer·GPUTransferBuffer의 검증과 write/read 왕복 복사를 검증합니다."""
-    device: GPUDevice = GPUDevice.create()
+def test_unknown_backend_is_rejected() -> None:
+    """사용할 수 없는 백엔드를 지정하면 원인을 알리는지 검증합니다."""
+    with pytest.raises(RuntimeError, match="조건에 맞는 어댑터가 없습니다"):
+        RenderSubsystem()._create_device(GPUDeviceOptions(driver_name="missing"))
+
+
+@pytest.mark.parametrize(
+    ("texture_format", "usage", "texture_type", "expected"),
+    [
+        (
+            GPUTextureFormat.R8G8B8A8_UNORM,
+            GPUTextureUsage.SAMPLER | GPUTextureUsage.COLOR_TARGET,
+            GPUTextureType.TEXTURE_2D,
+            True,
+        ),
+        (GPUTextureFormat.D32_FLOAT, GPUTextureUsage.DEPTH_STENCIL_TARGET, GPUTextureType.TEXTURE_2D, True),
+        (GPUTextureFormat.R8G8B8A8_UNORM, GPUTextureUsage.SAMPLER, GPUTextureType.CUBE, True),
+        (GPUTextureFormat.D32_FLOAT, GPUTextureUsage.COLOR_TARGET, GPUTextureType.TEXTURE_2D, False),
+        (GPUTextureFormat.R8G8B8A8_UNORM, GPUTextureUsage.DEPTH_STENCIL_TARGET, GPUTextureType.TEXTURE_2D, False),
+        (GPUTextureFormat.INVALID, GPUTextureUsage.SAMPLER, GPUTextureType.TEXTURE_2D, False),
+        (
+            GPUTextureFormat.R8G8B8A8_UNORM_SRGB,
+            GPUTextureUsage.COMPUTE_STORAGE_WRITE,
+            GPUTextureType.TEXTURE_2D,
+            False,
+        ),
+        (GPUTextureFormat.D32_FLOAT, GPUTextureUsage.SAMPLER, GPUTextureType.TEXTURE_3D, False),
+    ],
+)
+def test_supports_texture_format(
+    gpu_device: GPUDevice,
+    texture_format: GPUTextureFormat,
+    usage: GPUTextureUsage,
+    texture_type: GPUTextureType,
+    expected: bool,
+) -> None:
+    """형식·용도·차원 조합의 지원 여부를 검증합니다."""
+    assert gpu_device.supports_texture_format(texture_format, usage, texture_type) is expected
+
+
+def test_buffer_validation_and_idempotent_release(gpu_device: GPUDevice) -> None:
+    """버퍼 크기 검증과 중복 해제를 검증합니다."""
     with pytest.raises(ValueError, match="양수"):
-        device.create_gpu_buffer(GPUBufferOptions(usage=GPUBufferUsage.VERTEX, size=0))
+        gpu_device.create_gpu_buffer(GPUBufferOptions(GPUBufferUsage.VERTEX, 0))
+    with pytest.raises(ValueError, match="양수"):
+        gpu_device.create_gpu_transfer_buffer(GPUTransferBufferOptions(GPUTransferBufferUsage.UPLOAD, 0))
 
-    buffer: GPUBuffer = device.create_gpu_buffer(GPUBufferOptions(usage=GPUBufferUsage.VERTEX, size=16))
+    buffer: GPUBuffer = gpu_device.create_gpu_buffer(GPUBufferOptions(GPUBufferUsage.VERTEX, 16))
     assert buffer.is_valid
-    buffer.release(device)
-    buffer.release(device)
+    buffer.release(gpu_device)
+    buffer.release(gpu_device)
     assert not buffer.is_valid
 
-    upload: GPUTransferBuffer = device.create_gpu_transfer_buffer(
-        GPUTransferBufferOptions(usage=GPUTransferBufferUsage.UPLOAD, size=16)
-    )
-    upload.write(device, b"abcdef", offset=2)
-    with pytest.raises(ValueError, match="다운로드용"):
-        upload.read(device, 4)
 
-    download: GPUTransferBuffer = device.create_gpu_transfer_buffer(
-        GPUTransferBufferOptions(usage=GPUTransferBufferUsage.DOWNLOAD, size=16)
-    )
-    upload_handle: ctypes.c_void_p = cast(ctypes.c_void_p, upload._native_handle)
-    download_handle: ctypes.c_void_p = cast(ctypes.c_void_p, download._native_handle)
-    assert upload_handle.value is not None and download_handle.value is not None
-    upload_addr: int = ctypes.addressof(mock_gpu_sdl.transfer_memory[upload_handle.value])
-    download_addr: int = ctypes.addressof(mock_gpu_sdl.transfer_memory[download_handle.value])
-    ctypes.memmove(download_addr, upload_addr, 16)
-    assert download.read(device, 6, offset=2) == b"abcdef"
-    with pytest.raises(ValueError, match="업로드용"):
-        download.write(device, b"x")
-
-    upload.release(device)
-    download.release(device)
-    device.release()
+@pytest.mark.parametrize(
+    ("texture_type", "layers", "message"),
+    [
+        (GPUTextureType.TEXTURE_2D, 2, "1이어야"),
+        (GPUTextureType.CUBE, 4, "layer_count_or_depth는 6이어야"),
+        (GPUTextureType.CUBE_ARRAY, 8, "6의 배수"),
+    ],
+)
+def test_texture_layer_count_is_validated(
+    gpu: GPUTester, texture_type: GPUTextureType, layers: int, message: str
+) -> None:
+    """텍스처 유형에 맞지 않는 레이어 수를 거부하는지 검증합니다."""
+    with pytest.raises(ValueError, match=message):
+        gpu.texture(16, 16, texture_type=texture_type, layers=layers)
 
 
-def test_texture_target_sampler_shader_and_pipelines(mock_gpu_sdl: MockGPUSDL) -> None:
-    """텍스처·타깃·샘플러·셰이더·파이프라인 생성과 입력 검증을 검증합니다."""
-    device: GPUDevice = GPUDevice.create()
-    color: GPUTexture = device.create_gpu_texture(
-        GPUTextureOptions(
-            width=64, height=64, texture_format=GPUTextureFormat.R8G8B8A8_UNORM, usage=GPUTextureUsage.COLOR_TARGET
-        )
-    )
-    wrong_depth: GPUTexture = device.create_gpu_texture(
-        GPUTextureOptions(
-            width=32,
-            height=32,
-            texture_format=GPUTextureFormat.D32_FLOAT,
-            usage=GPUTextureUsage.DEPTH_STENCIL_TARGET,
-        )
-    )
-    with pytest.raises(ValueError, match="layer_count_or_depth는 6이어야"):
-        device.create_gpu_texture(
-            GPUTextureOptions(
-                width=16,
-                height=16,
-                texture_format=GPUTextureFormat.R8G8B8A8_UNORM,
-                usage=GPUTextureUsage.SAMPLER,
-                texture_type=GPUTextureType.CUBE,
-                layer_count_or_depth=4,
-            )
-        )
-    with pytest.raises(ValueError, match="6의 배수"):
-        device.create_gpu_texture(
-            GPUTextureOptions(
-                width=16,
-                height=16,
-                texture_format=GPUTextureFormat.R8G8B8A8_UNORM,
-                usage=GPUTextureUsage.SAMPLER,
-                texture_type=GPUTextureType.CUBE_ARRAY,
-                layer_count_or_depth=8,
-            )
-        )
-    tex_3d: GPUTexture = device.create_gpu_texture(
-        GPUTextureOptions(
-            width=8,
-            height=8,
-            texture_format=GPUTextureFormat.R8G8B8A8_UNORM,
-            usage=GPUTextureUsage.SAMPLER,
-            texture_type=GPUTextureType.TEXTURE_3D,
-            layer_count_or_depth=4,
-        )
-    )
-    assert tex_3d.depth == 4 and tex_3d.layer_count == 1
-    tex_3d.release(device)
-    target: GPUTarget = GPUTarget.from_texture(color)
-    assert target.size == (64, 64)
+def test_texture_target_and_sampler_lifetime(gpu: GPUTester) -> None:
+    """텍스처 크기 정보, 타깃 변환과 해제 상태를 검증합니다."""
+    volume: GPUTexture = gpu.texture(8, 8, texture_type=GPUTextureType.TEXTURE_3D, layers=4)
+    assert (volume.depth, volume.layer_count) == (4, 1)
+
+    texture: GPUTexture = gpu.texture(64, 32, usage=GPUTextureUsage.COLOR_TARGET)
+    target: GPUTarget = GPUTarget.from_texture(texture)
+    assert target.size == (64, 32)
     assert target.texture_format is GPUTextureFormat.R8G8B8A8_UNORM
+    texture.release(gpu.device)
+    assert not texture.is_valid
+    with pytest.raises(RuntimeError, match="해제"):
+        GPUTarget.from_texture(texture)
 
-    sampler: GPUSampler = device.create_gpu_sampler()
-    vs: GPUShader = device.create_gpu_shader(
-        GPUShaderOptions(code=b"vs", shader_format=GPUShaderFormat.DXIL, stage=GPUShaderStage.VERTEX)
-    )
-    fs: GPUShader = device.create_gpu_shader(
-        GPUShaderOptions(code=b"fs", shader_format=GPUShaderFormat.DXIL, stage=GPUShaderStage.FRAGMENT)
-    )
-    with pytest.raises(ValueError, match="하나 이상"):
-        device.create_gpu_graphics_pipeline(
-            GPUGraphicsPipelineOptions(vertex_shader=vs, fragment_shader=fs, color_targets=())
-        )
-
-    with pytest.raises(ValueError, match="VERTEX"):
-        device.create_gpu_graphics_pipeline(
-            GPUGraphicsPipelineOptions(
-                vertex_shader=fs,
-                fragment_shader=fs,
-                color_targets=(GPUColorTargetDescription(texture_format=GPUTextureFormat.R8G8B8A8_UNORM),),
-            )
-        )
-
-    with pytest.raises(ValueError, match="깊이 픽셀 형식"):
-        device.create_gpu_graphics_pipeline(
-            GPUGraphicsPipelineOptions(
-                vertex_shader=vs,
-                fragment_shader=fs,
-                color_targets=(GPUColorTargetDescription(texture_format=GPUTextureFormat.R8G8B8A8_UNORM),),
-                depth_stencil_format=GPUTextureFormat.R8G8B8A8_UNORM,
-            )
-        )
-
-    gfx: GPUGraphicsPipeline = device.create_gpu_graphics_pipeline(
-        GPUGraphicsPipelineOptions(
-            vertex_shader=vs,
-            fragment_shader=fs,
-            color_targets=(GPUColorTargetDescription(texture_format=GPUTextureFormat.R8G8B8A8_UNORM),),
-        )
-    )
-    compute: GPUComputePipeline = device.create_gpu_compute_pipeline(
-        GPUComputePipelineOptions(code=b"cs", shader_format=GPUShaderFormat.DXIL, threadcount_x=8)
-    )
-
-    compute.release(device)
-    gfx.release(device)
-    fs.release(device)
-    vs.release(device)
-    sampler.release(device)
-    wrong_depth.release(device)
-    color.release(device)
-    device.release()
+    sampler: GPUSampler = gpu.device.create_gpu_sampler()
+    assert sampler.is_valid
+    sampler.release(gpu.device)
+    assert not sampler.is_valid
 
 
-def test_create_mesh_uploads_and_rolls_back_on_partial_failure(mock_gpu_sdl: MockGPUSDL) -> None:
-    """create_gpu_mesh 성공 경로와 중간 실패 시 버퍼 누수 없는 롤백을 검증합니다."""
-    device: GPUDevice = GPUDevice.create()
-    mesh: GPUMesh = device.create_gpu_mesh(b"v" * 24, 12, b"i" * 12, GPUIndexElementSize.UINT32)
-    assert mesh.is_valid
-    assert mesh.vertex_count == 2
-    assert mesh.index_count == 3
-    mesh.release(device)
+def test_mesh_uploads_vertices_and_indices(gpu: GPUTester) -> None:
+    """메시의 개수 계산, 업로드 내용과 해제를 검증합니다."""
+    vertices: bytes = bytes(range(36))
+    indices: bytes = bytes([0, 0, 1, 0, 2, 0])
+    mesh: GPUMesh = gpu.device.create_gpu_mesh(vertices, 12, indices, GPUIndexElementSize.UINT16)
+    assert (mesh.vertex_count, mesh.index_count) == (3, 3)
+    assert gpu.read_buffer(mesh.vertex_buffer) == vertices
+    assert gpu.read_buffer(mesh.index_buffer) == indices
+
+    mesh.release(gpu.device)
     assert not mesh.is_valid
 
-    mock_gpu_sdl.calls.clear()
-    mock_gpu_sdl.reset_counts()
-    mock_gpu_sdl.fail_on["CreateGPUTransferBuffer"] = 2
-    with pytest.raises(RuntimeError, match="전송 버퍼 생성"):
-        device.create_gpu_mesh(b"v" * 24, 12, b"i" * 12)
 
-    assert sum(1 for call in mock_gpu_sdl.calls if call[0] == "ReleaseGPUBuffer") == 2
-    assert sum(1 for call in mock_gpu_sdl.calls if call[0] == "ReleaseGPUTransferBuffer") == 1
-    device.release()
+def test_mesh_releases_buffers_when_upload_fails(gpu_device: GPUDevice, monkeypatch: pytest.MonkeyPatch) -> None:
+    """인덱스 업로드가 실패하면 이미 만든 버퍼를 모두 해제하는지 검증합니다."""
+    created: list[GPUBuffer] = []
+    create_buffer = GPUDevice.create_gpu_buffer
+    write_buffer = gpu_device_module._write_native_buffer
 
+    def track_buffer(device: GPUDevice, options: GPUBufferOptions) -> GPUBuffer:
+        created.append(create_buffer(device, options))
+        return created[-1]
 
-def test_swap_chain_rollback_resize_and_minimized(mock_gpu_sdl: MockGPUSDL, mock_sdl: MockSDL) -> None:
-    """스왑 체인 생성 실패 롤백, 최소화 None 반환, 리사이즈 깊이 텍스처 재생성을 검증합니다."""
-    display: Display = _make_display(mock_sdl)
-    device: GPUDevice = GPUDevice.create()
+    def fail_on_index(*args: object) -> None:
+        if len(created) == 2 and args[1] is created[1]._native_buffer:
+            raise RuntimeError("업로드 실패")
 
-    mock_gpu_sdl.swapchain_format = mock_gpu_sdl.GPU_TEXTUREFORMAT_INVALID
-    with pytest.raises(RuntimeError, match="컬러 픽셀 형식"):
-        device.create_gpu_swap_chain(display)
-    assert any(call[0] == "ReleaseWindowFromGPUDevice" for call in mock_gpu_sdl.calls)
+        write_buffer(*args)  # type: ignore[arg-type]
 
-    mock_gpu_sdl.calls.clear()
-    mock_gpu_sdl.swapchain_format = mock_gpu_sdl.GPU_TEXTUREFORMAT_B8G8R8A8_UNORM
-    swap_chain: GPUSwapChain = device.create_gpu_swap_chain(display)
+    monkeypatch.setattr(GPUDevice, "create_gpu_buffer", track_buffer)
+    monkeypatch.setattr(gpu_device_module, "_write_native_buffer", fail_on_index)
+    with pytest.raises(RuntimeError, match="업로드 실패"):
+        gpu_device.create_gpu_mesh(bytes(24), 12, bytes(12))
 
-    mock_gpu_sdl.swapchain_available = False
-    command = device.create_gpu_command_buffer()
-    assert swap_chain.acquire_color_target(command) is None
-    command.cancel()
-
-    mock_gpu_sdl.swapchain_available = True
-    mock_gpu_sdl.swapchain_size = (0, 0)
-    command = device.create_gpu_command_buffer()
-    assert swap_chain.acquire_color_target(command) is None
-    command.cancel()
-
-    mock_gpu_sdl.swapchain_size = (800, 600)
-    command = device.create_gpu_command_buffer()
-    color1 = swap_chain.acquire_color_target(command)
-    assert color1 is not None
-    depth1 = swap_chain.acquire_depth_target(device, color1.size)
-    assert color1.size == (800, 600) and depth1.size == (800, 600)
-    assert color1.texture_format is GPUTextureFormat.B8G8R8A8_UNORM
-    assert depth1.texture_format is GPUTextureFormat.D32_FLOAT
-    command.submit()
-
-    mock_gpu_sdl.swapchain_size = (1024, 768)
-    command = device.create_gpu_command_buffer()
-    color2 = swap_chain.acquire_color_target(command)
-    assert color2 is not None
-    depth2 = swap_chain.acquire_depth_target(device, color2.size)
-    assert color2.size == (1024, 768) and depth2.size == (1024, 768)
-    command.submit()
-    assert sum(1 for call in mock_gpu_sdl.calls if call[0] == "CreateGPUTexture") == 2
-    assert sum(1 for call in mock_gpu_sdl.calls if call[0] == "ReleaseGPUTexture") == 1
-
-    swap_chain.release(device)
-    device.release()
+    assert [buffer.is_valid for buffer in created] == [False, False]

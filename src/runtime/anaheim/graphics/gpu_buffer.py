@@ -1,16 +1,39 @@
-"""SDL3 GPU 버퍼 리소스와 생성 옵션을 정의합니다."""
+"""GPU 버퍼 리소스와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import IntFlag
+from enum import Enum, IntFlag, auto
 from typing import TYPE_CHECKING, override
 
-from .._dependencies import SDL
-from .gpu_resource import GPUResource, _validate_byte_range
+import wgpu
+
+from .gpu_resource import GPUResource, _validate_byte_range, _validate_copy_alignment
 
 if TYPE_CHECKING:
     from .gpu_device import GPUDevice
+
+
+class GPUIndexElementSize(Enum):
+    """인덱스 버퍼 원소의 비트 크기를 정의합니다."""
+
+    UINT16 = auto()
+    """16비트 부호 없는 정수 인덱스를 의미합니다."""
+
+    UINT32 = auto()
+    """32비트 부호 없는 정수 인덱스를 의미합니다."""
+
+    @property
+    def byte_size(self) -> int:
+        """인덱스 하나가 차지하는 바이트 크기를 반환합니다."""
+        return 2 if self is GPUIndexElementSize.UINT16 else 4
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUIndexElementSize.UINT16:
+                return "uint16"
+            case GPUIndexElementSize.UINT32:
+                return "uint32"
 
 
 class GPUBufferUsage(IntFlag):
@@ -34,36 +57,23 @@ class GPUBufferUsage(IntFlag):
     COMPUTE_STORAGE_WRITE = 1 << 5
     """컴퓨트 셰이더 읽기/쓰기 저장 버퍼 용도를 의미합니다."""
 
-    @classmethod
-    def _from_sdl(cls, mask: int) -> GPUBufferUsage:
-        result: GPUBufferUsage = cls(0)
-        mapping: tuple[tuple[str, GPUBufferUsage], ...] = (
-            ("GPU_BUFFERUSAGE_VERTEX", cls.VERTEX),
-            ("GPU_BUFFERUSAGE_INDEX", cls.INDEX),
-            ("GPU_BUFFERUSAGE_INDIRECT", cls.INDIRECT),
-            ("GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ", cls.GRAPHICS_STORAGE_READ),
-            ("GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ", cls.COMPUTE_STORAGE_READ),
-            ("GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE", cls.COMPUTE_STORAGE_WRITE),
-        )
-        for symbol, flag in mapping:
-            if mask & int(getattr(SDL, symbol)):
-                result |= flag
+    def _to_wgpu(self) -> int:
+        # 복사 용도를 따로 선언하지 않는 공개 API에서도 복사 패스를 쓸 수 있도록 항상 허용합니다.
+        result: int = wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST
+        if self & GPUBufferUsage.VERTEX:
+            result |= wgpu.BufferUsage.VERTEX
+        if self & GPUBufferUsage.INDEX:
+            result |= wgpu.BufferUsage.INDEX
+        if self & GPUBufferUsage.INDIRECT:
+            result |= wgpu.BufferUsage.INDIRECT
 
-        return result
-
-    def _to_sdl(self) -> int:
-        result: int = 0
-        mapping: tuple[tuple[GPUBufferUsage, str], ...] = (
-            (GPUBufferUsage.VERTEX, "GPU_BUFFERUSAGE_VERTEX"),
-            (GPUBufferUsage.INDEX, "GPU_BUFFERUSAGE_INDEX"),
-            (GPUBufferUsage.INDIRECT, "GPU_BUFFERUSAGE_INDIRECT"),
-            (GPUBufferUsage.GRAPHICS_STORAGE_READ, "GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ"),
-            (GPUBufferUsage.COMPUTE_STORAGE_READ, "GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ"),
-            (GPUBufferUsage.COMPUTE_STORAGE_WRITE, "GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE"),
+        storage: GPUBufferUsage = (
+            GPUBufferUsage.GRAPHICS_STORAGE_READ
+            | GPUBufferUsage.COMPUTE_STORAGE_READ
+            | GPUBufferUsage.COMPUTE_STORAGE_WRITE
         )
-        for flag, symbol in mapping:
-            if self & flag:
-                result |= int(getattr(SDL, symbol))
+        if self & storage:
+            result |= wgpu.BufferUsage.STORAGE
 
         return result
 
@@ -82,14 +92,14 @@ class GPUBufferOptions:
 class GPUBuffer(GPUResource):
     """GPU 장치 메모리에 할당된 버퍼의 수명과 속성 조회 기능을 제공합니다."""
 
-    def __init__(self, handle: SDL.GPUBuffer, options: GPUBufferOptions) -> None:
+    def __init__(self, handle: wgpu.GPUBuffer, options: GPUBufferOptions) -> None:
         """생성된 네이티브 버퍼 핸들을 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 버퍼 네이티브 핸들
+            handle: 소유할 wgpu 버퍼
             options: 버퍼 크기와 사용 용도 플래그 옵션
         """
-        self._handle: SDL.GPUBuffer | None = handle
+        self._handle: wgpu.GPUBuffer | None = handle
         self._options: GPUBufferOptions = options
 
     @property
@@ -119,15 +129,15 @@ class GPUBuffer(GPUResource):
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
             해당 버퍼를 참조하는 GPU 작업이 완료된 뒤 호출해야 합니다.
         """
-        handle: SDL.GPUBuffer | None = self._handle
+        handle: wgpu.GPUBuffer | None = self._handle
         if handle is None:
             return
 
-        SDL.ReleaseGPUBuffer(device._native_handle, handle)
+        handle.destroy()
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUBuffer:
+    def _native_buffer(self) -> wgpu.GPUBuffer:
         if self._handle is None:
             raise RuntimeError("GPU 버퍼가 이미 해제되었습니다.")
 
@@ -135,3 +145,7 @@ class GPUBuffer(GPUResource):
 
     def _validate_range(self, offset: int, size: int) -> None:
         _validate_byte_range(self._options.size, offset, size, "버퍼")
+
+    def _validate_copy_range(self, offset: int, size: int) -> None:
+        self._validate_range(offset, size)
+        _validate_copy_alignment(self._options.size, offset, size, "버퍼")

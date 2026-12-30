@@ -1,16 +1,73 @@
-"""SDL3 GPU 샘플러 리소스와 생성 옵션을 정의합니다."""
+"""GPU 샘플러 리소스와 생성 옵션을 정의합니다."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING, override
 
-from .._dependencies import SDL
 from .gpu_resource import GPUResource
-from .gpu_types import GPUFilter, GPUSamplerAddressMode, GPUSamplerMipmapMode
 
 if TYPE_CHECKING:
+    import wgpu
+
     from .gpu_device import GPUDevice
+
+
+class GPUFilter(Enum):
+    """텍스처 샘플링 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 텍셀을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """주변 텍셀을 선형 보간함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUFilter.NEAREST:
+                return "nearest"
+            case GPUFilter.LINEAR:
+                return "linear"
+
+
+class GPUSamplerMipmapMode(Enum):
+    """밉맵 레벨 선택 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 밉맵 레벨을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """인접한 두 밉맵 레벨을 선형 보간함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUSamplerMipmapMode.NEAREST:
+                return "nearest"
+            case GPUSamplerMipmapMode.LINEAR:
+                return "linear"
+
+
+class GPUSamplerAddressMode(Enum):
+    """UV 범위를 벗어난 텍스처 좌표 처리 방식을 정의합니다."""
+
+    REPEAT = auto()
+    """텍스처를 반복함을 의미합니다."""
+
+    MIRRORED_REPEAT = auto()
+    """텍스처를 뒤집어 반복함을 의미합니다."""
+
+    CLAMP_TO_EDGE = auto()
+    """가장자리 텍셀 색상으로 고정함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUSamplerAddressMode.REPEAT:
+                return "repeat"
+            case GPUSamplerAddressMode.MIRRORED_REPEAT:
+                return "mirror-repeat"
+            case GPUSamplerAddressMode.CLAMP_TO_EDGE:
+                return "clamp-to-edge"
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,13 +96,13 @@ class GPUSamplerOptions:
 class GPUSampler(GPUResource):
     """셰이더 텍스처 샘플링에 사용하는 GPU 샘플러 핸들을 관리합니다."""
 
-    def __init__(self, handle: SDL.GPUSampler) -> None:
+    def __init__(self, handle: wgpu.GPUSampler) -> None:
         """생성된 네이티브 샘플러 핸들을 감싸 초기화합니다.
 
         Args:
-            handle: SDL3 GPU 샘플러 네이티브 핸들
+            handle: 소유할 wgpu 샘플러
         """
-        self._handle: SDL.GPUSampler | None = handle
+        self._handle: wgpu.GPUSampler | None = handle
 
     @property
     @override
@@ -63,15 +120,11 @@ class GPUSampler(GPUResource):
         Note:
             이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
         """
-        handle: SDL.GPUSampler | None = self._handle
-        if handle is None:
-            return
-
-        SDL.ReleaseGPUSampler(device._native_handle, handle)
+        # wgpu 샘플러에는 destroy()가 없어 참조를 놓으면 네이티브 샘플러가 해제됩니다.
         self._handle = None
 
     @property
-    def _native_handle(self) -> SDL.GPUSampler:
+    def _native_sampler(self) -> wgpu.GPUSampler:
         if self._handle is None:
             raise RuntimeError("GPU 샘플러가 이미 해제되었습니다.")
 
