@@ -15,7 +15,7 @@ from .event import Event
 from .event_subsystem import EventSubsystem
 from .input_action import InputAction, InputActionContext, InputPhase
 from .input_events import InputEvent, InputScrollEvent
-from .input_states import ButtonCode, KeyCode
+from .input_states import ButtonCode, InputControl, KeyCode, MouseValue
 from .input_subsystem import InputSubsystem
 
 __all__ = [
@@ -35,9 +35,11 @@ __all__ = [
     "EventSubsystem",
     "InputAction",
     "InputActionContext",
+    "InputControl",
     "InputEvent",
     "InputPhase",
     "InputScrollEvent",
     "InputSubsystem",
     "KeyCode",
+    "MouseValue",
 ]

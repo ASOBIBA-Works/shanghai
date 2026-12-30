@@ -30,11 +30,13 @@ from .platform import (
     EventSubsystem,
     InputAction,
     InputActionContext,
+    InputControl,
     InputEvent,
     InputPhase,
     InputScrollEvent,
     InputSubsystem,
     KeyCode,
+    MouseValue,
 )
 from .runtime import do_something
 
@@ -60,11 +62,13 @@ __all__ = [
     "EventSubsystem",
     "InputAction",
     "InputActionContext",
+    "InputControl",
     "InputEvent",
     "InputPhase",
     "InputScrollEvent",
     "InputSubsystem",
     "KeyCode",
+    "MouseValue",
     "Signal",
     "Subsystem",
     "System",
