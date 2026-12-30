@@ -37,7 +37,7 @@ class GPUCommandBuffer:
         self._queue: wgpu.GPUQueue = queue
         self._uniforms: GPUUniformStream = GPUUniformStream(binding_pool)
         # 서로 다른 네이티브 패스 핸들 타입을 단일 활성 슬롯으로 추적합니다.
-        self._active_pass: GPUPassBase[Any] | None = None
+        self._pass: GPUPassBase[Any] | None = None
         self._display: Display | None = None
 
     @property
@@ -46,9 +46,9 @@ class GPUCommandBuffer:
         return self._encoder is not None
 
     @property
-    def has_active_pass(self) -> bool:
+    def has_pass(self) -> bool:
         """현재 진행 중인 패스가 있는지 반환합니다."""
-        return self._active_pass is not None
+        return self._pass is not None
 
     @property
     def display(self) -> Display | None:
@@ -56,22 +56,22 @@ class GPUCommandBuffer:
         return self._display
 
     @property
-    def active_render_pass(self) -> GPURenderPass | None:
+    def render_pass(self) -> GPURenderPass | None:
         """진행 중인 렌더 패스를 반환하며, 없으면 None입니다."""
-        return self._active_pass if isinstance(self._active_pass, GPURenderPass) else None
+        return self._pass if isinstance(self._pass, GPURenderPass) else None
 
     @property
-    def active_compute_pass(self) -> GPUComputePass | None:
+    def compute_pass(self) -> GPUComputePass | None:
         """진행 중인 컴퓨트 패스를 반환하며, 없으면 None입니다."""
-        return self._active_pass if isinstance(self._active_pass, GPUComputePass) else None
+        return self._pass if isinstance(self._pass, GPUComputePass) else None
 
     @property
-    def active_copy_pass(self) -> GPUCopyPass | None:
+    def copy_pass(self) -> GPUCopyPass | None:
         """진행 중인 복사 패스를 반환하며, 없으면 None입니다."""
-        return self._active_pass if isinstance(self._active_pass, GPUCopyPass) else None
+        return self._pass if isinstance(self._pass, GPUCopyPass) else None
 
     @contextmanager
-    def render_pass(
+    def begin_render_pass(
         self,
         color_target: GPUColorTargetOptions,
         depth_target: GPUDepthStencilTargetOptions | None = None,
@@ -92,7 +92,7 @@ class GPUCommandBuffer:
             ValueError: 컬러·깊이 타깃의 크기가 다르거나 깊이 형식이 올바르지 않은 경우
             RuntimeError: 다른 패스가 진행 중이거나 이미 제출되었거나 시작에 실패한 경우
         """
-        gpu_pass: GPURenderPass = self._begin_render_pass(color_target, depth_target)
+        gpu_pass: GPURenderPass = self._open_render_pass(color_target, depth_target)
         self._display = display
         try:
             yield gpu_pass
@@ -100,7 +100,7 @@ class GPUCommandBuffer:
             self._end_pass(gpu_pass)
 
     @contextmanager
-    def compute_pass(
+    def begin_compute_pass(
         self,
         storage_buffers: Sequence[GPUBuffer] = (),
     ) -> Generator[GPUComputePass, None, None]:
@@ -115,14 +115,14 @@ class GPUCommandBuffer:
         Raises:
             RuntimeError: 다른 패스가 진행 중이거나 이미 제출되었거나 시작에 실패한 경우
         """
-        gpu_pass: GPUComputePass = self._begin_compute_pass(storage_buffers)
+        gpu_pass: GPUComputePass = self._open_compute_pass(storage_buffers)
         try:
             yield gpu_pass
         finally:
             self._end_pass(gpu_pass)
 
     @contextmanager
-    def copy_pass(self) -> Generator[GPUCopyPass, None, None]:
+    def begin_copy_pass(self) -> Generator[GPUCopyPass, None, None]:
         """with 블록 동안 유효한 복사 패스를 열고 종료 시 자동으로 닫습니다.
 
         Yields:
@@ -131,7 +131,7 @@ class GPUCommandBuffer:
         Raises:
             RuntimeError: 다른 패스가 진행 중이거나 이미 제출된 경우
         """
-        gpu_pass: GPUCopyPass = self._begin_copy_pass()
+        gpu_pass: GPUCopyPass = self._open_copy_pass()
         try:
             yield gpu_pass
         finally:
@@ -182,7 +182,7 @@ class GPUCommandBuffer:
         self._encoder = None
         self._uniforms.release()
 
-    def _begin_render_pass(
+    def _open_render_pass(
         self,
         color_target: GPUColorTargetOptions,
         depth_target: GPUDepthStencilTargetOptions | None = None,
@@ -213,10 +213,10 @@ class GPUCommandBuffer:
             color_target.target,
             None if depth_target is None else depth_target.target,
         )
-        self._active_pass = render_pass
+        self._pass = render_pass
         return render_pass
 
-    def _begin_compute_pass(self, storage_buffers: Sequence[GPUBuffer] = ()) -> GPUComputePass:
+    def _open_compute_pass(self, storage_buffers: Sequence[GPUBuffer] = ()) -> GPUComputePass:
         encoder: wgpu.GPUCommandEncoder = self._require_idle()
         bindings: GPUBindingState = GPUBindingState(self._uniforms)
         for slot, buffer in enumerate(storage_buffers):
@@ -228,21 +228,21 @@ class GPUCommandBuffer:
             raise RuntimeError(f"GPU 컴퓨트 패스 시작에 실패했습니다. {error}") from error
 
         compute_pass: GPUComputePass = GPUComputePass(handle, bindings)
-        self._active_pass = compute_pass
+        self._pass = compute_pass
         return compute_pass
 
-    def _begin_copy_pass(self) -> GPUCopyPass:
+    def _open_copy_pass(self) -> GPUCopyPass:
         copy_pass: GPUCopyPass = GPUCopyPass(self._require_idle())
-        self._active_pass = copy_pass
+        self._pass = copy_pass
         return copy_pass
 
     def _end_pass(self, gpu_pass: GPUPassBase[Any]) -> None:
-        assert self._active_pass is gpu_pass, "현재 명령 버퍼에서 진행 중인 패스만 종료할 수 있습니다."
+        assert self._pass is gpu_pass, "현재 명령 버퍼에서 진행 중인 패스만 종료할 수 있습니다."
 
         try:
             gpu_pass._end()
         finally:
-            self._active_pass = None
+            self._pass = None
             self._display = None
 
     @property
@@ -254,7 +254,7 @@ class GPUCommandBuffer:
 
     def _require_idle(self) -> wgpu.GPUCommandEncoder:
         encoder: wgpu.GPUCommandEncoder = self._native_encoder
-        if self._active_pass is not None:
+        if self._pass is not None:
             raise RuntimeError("진행 중인 GPU 패스를 먼저 종료해야 합니다.")
 
         return encoder

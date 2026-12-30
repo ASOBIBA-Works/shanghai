@@ -265,7 +265,7 @@ def test_uniforms_are_isolated_between_command_buffers(gpu: GPUTester, rect_pipe
         for color in (RED, GREEN)
     ]
     for command, texture, color in recorded:
-        with command.render_pass(GPUColorTargetOptions(GPUTarget.from_texture(texture))) as render_pass:
+        with command.begin_render_pass(GPUColorTargetOptions(GPUTarget.from_texture(texture))) as render_pass:
             _fill(rect_pipeline, color)(render_pass)
 
     for command, _, _ in reversed(recorded):
@@ -394,7 +394,7 @@ def test_depth_texture_sampling(gpu: GPUTester, nearest_sampler: GPUSampler, tex
 
     texture: GPUTexture = gpu.texture(TARGET_SIZE, TARGET_SIZE, texture_format, usage)
     command: GPUCommandBuffer = gpu.device.create_gpu_command_buffer()
-    with command.render_pass(
+    with command.begin_render_pass(
         GPUColorTargetOptions(GPUTarget.from_texture(gpu.color)),
         GPUDepthStencilTargetOptions(GPUTarget.from_texture(texture), store_op=GPUStoreOp.STORE, clear_depth=0.25),
     ):

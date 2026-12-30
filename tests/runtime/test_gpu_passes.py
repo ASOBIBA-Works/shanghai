@@ -52,11 +52,11 @@ def _color_target(gpu: GPUTester) -> GPUColorTargetOptions:
     return GPUColorTargetOptions(GPUTarget.from_texture(gpu.color))
 
 
-def test_only_one_pass_can_be_active(gpu: GPUTester) -> None:
+def test_only_one_pass_can_be_open(gpu: GPUTester) -> None:
     """활성 패스가 있는 동안 다른 패스와 제출을 거부하고 종료된 패스의 사용을 막는지 검증합니다."""
     command: GPUCommandBuffer = gpu.device.create_gpu_command_buffer()
-    with command.render_pass(_color_target(gpu)) as render_pass:
-        with pytest.raises(RuntimeError, match="진행 중인 GPU 패스"), command.copy_pass():
+    with command.begin_render_pass(_color_target(gpu)) as render_pass:
+        with pytest.raises(RuntimeError, match="진행 중인 GPU 패스"), command.begin_copy_pass():
             pass
         with pytest.raises(RuntimeError, match="진행 중인 GPU 패스"):
             command.submit()
@@ -79,45 +79,45 @@ def test_depth_target_is_validated(gpu: GPUTester) -> None:
     command: GPUCommandBuffer = gpu.device.create_gpu_command_buffer()
     with (
         pytest.raises(ValueError, match="픽셀 크기"),
-        command.render_pass(color, GPUDepthStencilTargetOptions(small_depth)),
+        command.begin_render_pass(color, GPUDepthStencilTargetOptions(small_depth)),
     ):
         pass
     with (
         pytest.raises(ValueError, match="깊이 픽셀 형식"),
-        command.render_pass(color, GPUDepthStencilTargetOptions(color.target)),
+        command.begin_render_pass(color, GPUDepthStencilTargetOptions(color.target)),
     ):
         pass
 
-    assert not command.has_active_pass
+    assert not command.has_pass
     command.cancel()
 
 
 def test_pass_context_managers_close_on_normal_and_error_exit(gpu: GPUTester) -> None:
     """정상 종료와 예외 발생 시 모두 패스가 닫히는지 검증합니다."""
     command: GPUCommandBuffer = gpu.device.create_gpu_command_buffer()
-    with command.render_pass(_color_target(gpu)) as render_pass:
-        assert command.has_active_pass
-        assert command.active_render_pass is render_pass
-        assert command.active_compute_pass is None and command.active_copy_pass is None
+    with command.begin_render_pass(_color_target(gpu)) as render_pass:
+        assert command.has_pass
+        assert command.render_pass is render_pass
+        assert command.compute_pass is None and command.copy_pass is None
         assert command.display is None
         assert render_pass.depth_target is None
         assert not render_pass.is_ended
 
-    assert not command.has_active_pass
+    assert not command.has_pass
     assert render_pass.is_ended
 
-    with pytest.raises(RuntimeError, match="실패"), command.compute_pass() as compute_pass:
-        assert command.active_compute_pass is command._active_pass
-        assert command.active_render_pass is None
+    with pytest.raises(RuntimeError, match="실패"), command.begin_compute_pass() as compute_pass:
+        assert command.compute_pass is command._pass
+        assert command.render_pass is None
         raise RuntimeError("실패")
 
-    assert not command.has_active_pass
+    assert not command.has_pass
     assert compute_pass.is_ended
 
-    with command.copy_pass() as copy_pass:
-        assert command.active_copy_pass is copy_pass
+    with command.begin_copy_pass() as copy_pass:
+        assert command.copy_pass is copy_pass
 
-    assert not command.has_active_pass
+    assert not command.has_pass
     assert copy_pass.is_ended
     command.submit()
 
@@ -158,7 +158,7 @@ def test_compute_dispatch_with_changing_uniforms(gpu: GPUTester) -> None:
     invocations: GPUBuffer = gpu.buffer(bytes(4), GPUBufferUsage.COMPUTE_STORAGE_WRITE)
     pipeline: GPUComputePipeline = gpu.device.create_gpu_compute_pipeline(GPUComputePipelineOptions(SCALE_WGSL))
     command: GPUCommandBuffer = gpu.device.create_gpu_command_buffer()
-    with command.compute_pass([result, invocations]) as compute_pass:
+    with command.begin_compute_pass([result, invocations]) as compute_pass:
         with pytest.raises(RuntimeError, match="파이프라인"):
             compute_pass.dispatch(1)
 
@@ -197,7 +197,7 @@ def test_fences_complete_after_waiting(gpu: GPUTester) -> None:
     fences: list[GPUFence] = []
     for _ in range(3):
         command: GPUCommandBuffer = gpu.device.create_gpu_command_buffer()
-        with command.compute_pass([buffer]) as compute_pass:
+        with command.begin_compute_pass([buffer]) as compute_pass:
             compute_pass.bind_pipeline(pipeline)
             compute_pass.dispatch(20000)
 

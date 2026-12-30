@@ -298,7 +298,7 @@ class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
             ValueError: 슬롯 번호가 0~15 범위를 벗어난 경우
             RuntimeError: 패스가 이미 종료되었거나 리소스가 해제된 경우
         """
-        self._require_active()
+        self._require_open()
         if first_slot < 0 or first_slot + len(bindings) > MAX_SAMPLER_SLOTS:
             raise ValueError(f"텍스처·샘플러 슬롯 번호는 0 이상 {MAX_SAMPLER_SLOTS} 미만이어야 합니다.")
 
@@ -343,7 +343,7 @@ class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
             ValueError: 슬롯 번호가 0~3 범위를 벗어났거나 데이터가 비어 있거나 최대 크기를 넘는 경우
             RuntimeError: 패스가 이미 종료된 경우
         """
-        self._require_active()
+        self._require_open()
         self._bindings.push_uniform(VERTEX_UNIFORM_GROUP, slot, data)
 
     def push_fragment_uniform_data(self, slot: int, data: bytes) -> None:
@@ -357,7 +357,7 @@ class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
             ValueError: 슬롯 번호가 0~3 범위를 벗어났거나 데이터가 비어 있거나 최대 크기를 넘는 경우
             RuntimeError: 패스가 이미 종료된 경우
         """
-        self._require_active()
+        self._require_open()
         self._bindings.push_uniform(FRAGMENT_UNIFORM_GROUP, slot, data)
 
     def draw(
@@ -429,7 +429,7 @@ class GPURenderPass(GPUPassBase[wgpu.GPURenderPassEncoder]):
         handle.end()
 
     def _bind_storage_buffers(self, group: int, first_slot: int, buffers: Sequence[GPUBuffer]) -> None:
-        self._require_active()
+        self._require_open()
         if first_slot < 0:
             raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
 

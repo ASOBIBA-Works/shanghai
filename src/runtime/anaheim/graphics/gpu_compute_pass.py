@@ -53,7 +53,7 @@ class GPUComputePass(GPUPassBase[wgpu.GPUComputePassEncoder]):
             ValueError: 슬롯 번호가 음수인 경우
             RuntimeError: 패스가 이미 종료되었거나 버퍼가 해제된 경우
         """
-        self._require_active()
+        self._require_open()
         if first_slot < 0:
             raise ValueError("바인딩 슬롯 번호는 0 이상이어야 합니다.")
 
@@ -71,7 +71,7 @@ class GPUComputePass(GPUPassBase[wgpu.GPUComputePassEncoder]):
             ValueError: 슬롯 번호가 0~3 범위를 벗어났거나 데이터가 비어 있거나 최대 크기를 넘는 경우
             RuntimeError: 패스가 이미 종료된 경우
         """
-        self._require_active()
+        self._require_open()
         self._bindings.push_uniform(COMPUTE_UNIFORM_GROUP, slot, data)
 
     def dispatch(self, groups_x: int, groups_y: int = 1, groups_z: int = 1) -> None:

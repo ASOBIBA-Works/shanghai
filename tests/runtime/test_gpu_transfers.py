@@ -27,7 +27,7 @@ from .gpu_helpers import GPUTester
 
 def _copy(gpu: GPUTester, record: Callable[[GPUCopyPass], object]) -> None:
     command = gpu.device.create_gpu_command_buffer()
-    with command.copy_pass() as copy_pass:
+    with command.begin_copy_pass() as copy_pass:
         record(copy_pass)
 
     command.submit()
@@ -75,7 +75,7 @@ def test_transfer_buffer_reuse_keeps_submission_order(gpu: GPUTester) -> None:
         source.write(gpu.device, value)
         location: GPUBufferLocation = GPUBufferLocation(buffer, index * 4)
         command = gpu.device.create_gpu_command_buffer()
-        with command.copy_pass() as copy_pass:
+        with command.begin_copy_pass() as copy_pass:
             copy_pass.upload_buffer(GPUTransferBufferLocation(source), location, 4)
 
         command.submit()
@@ -116,7 +116,7 @@ def test_buffer_copy_rejects_invalid_arguments(gpu: GPUTester) -> None:
     download: GPUTransferBuffer = gpu.download_buffer(16)
     buffer: GPUBuffer = gpu.buffer(bytes(16))
     command = gpu.device.create_gpu_command_buffer()
-    with command.copy_pass() as copy_pass:
+    with command.begin_copy_pass() as copy_pass:
         with pytest.raises(ValueError, match="4의 배수"):
             copy_pass.upload_buffer(GPUTransferBufferLocation(upload, 2), GPUBufferLocation(buffer), 4)
         with pytest.raises(ValueError, match="업로드용"):
@@ -202,7 +202,7 @@ def test_texture_transfer_rejects_invalid_arguments(gpu: GPUTester) -> None:
     location: GPUTextureLocation = GPUTextureLocation(gpu.texture(16, 16))
     depth: GPUTexture = gpu.texture(4, 4, GPUTextureFormat.D24_UNORM, GPUTextureUsage.DEPTH_STENCIL_TARGET)
     command = gpu.device.create_gpu_command_buffer()
-    with command.copy_pass() as copy_pass:
+    with command.begin_copy_pass() as copy_pass:
         with pytest.raises(ValueError, match="유효 범위"):
             copy_pass.upload_texture(GPUTextureTransferInfo(upload), location, (16, 16, 1))
         with pytest.raises(ValueError, match="크기를 벗어났습니다"):

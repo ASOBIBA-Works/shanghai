@@ -115,7 +115,7 @@ class GPUTester:
         """지정한 내용으로 채운 GPU 버퍼를 만듭니다."""
         buffer: GPUBuffer = self.device.create_gpu_buffer(GPUBufferOptions(usage, len(data)))
         command: GPUCommandBuffer = self.device.create_gpu_command_buffer()
-        with command.copy_pass() as copy_pass:
+        with command.begin_copy_pass() as copy_pass:
             copy_pass.upload_buffer(
                 GPUTransferBufferLocation(self.upload_buffer(len(data), data)), GPUBufferLocation(buffer), len(data)
             )
@@ -128,7 +128,7 @@ class GPUTester:
         read_size: int = buffer.size if size is None else size
         target: GPUTransferBuffer = self.download_buffer(read_size)
         command: GPUCommandBuffer = self.device.create_gpu_command_buffer()
-        with command.copy_pass() as copy_pass:
+        with command.begin_copy_pass() as copy_pass:
             copy_pass.download_buffer(GPUBufferLocation(buffer), GPUTransferBufferLocation(target), read_size)
 
         command.submit()
@@ -170,7 +170,7 @@ class GPUTester:
         """전송 버퍼를 거쳐 텍스처 영역에 데이터를 올립니다."""
         source: GPUTransferBuffer = self.upload_buffer(offset + len(data), bytes(offset) + data)
         command: GPUCommandBuffer = self.device.create_gpu_command_buffer()
-        with command.copy_pass() as copy_pass:
+        with command.begin_copy_pass() as copy_pass:
             copy_pass.upload_texture(GPUTextureTransferInfo(source, offset, pixels_per_row), location, size)
 
         command.submit()
@@ -189,7 +189,7 @@ class GPUTester:
         row_count: int = height * depth
         target: GPUTransferBuffer = self.download_buffer(offset + row_pitch * row_count)
         command: GPUCommandBuffer = self.device.create_gpu_command_buffer()
-        with command.copy_pass() as copy_pass:
+        with command.begin_copy_pass() as copy_pass:
             copy_pass.download_texture(location, GPUTextureTransferInfo(target, offset, pixels_per_row), size)
 
         command.submit()
@@ -247,7 +247,7 @@ class GPUTester:
             depth_target: GPUDepthStencilTargetOptions | None = (
                 GPUDepthStencilTargetOptions(GPUTarget.from_texture(self.depth)) if with_depth else None
             )
-            with command.render_pass(color_target, depth_target) as render_pass:
+            with command.begin_render_pass(color_target, depth_target) as render_pass:
                 record(render_pass)
 
         command.submit()

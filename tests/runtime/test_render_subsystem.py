@@ -247,7 +247,7 @@ def test_frame_shows_clear_color_and_triangle(fixture: RenderFixture, mock_sdl: 
     def draw(context: SystemContext) -> None:
         command = fixture.render.command_buffer
         assert command is not None
-        render_pass = command.active_render_pass
+        render_pass = command.render_pass
         assert render_pass is not None
         render_pass.bind_pipeline(pipeline)
         render_pass.bind_vertex_buffers(0, [(mesh.vertex_buffer, 0)])
@@ -276,9 +276,9 @@ def test_render_callback_exposes_command_buffer(fixture: RenderFixture) -> None:
         command: GPUCommandBuffer | None = fixture.render.command_buffer
         assert command is not None
         assert command.display is display
-        assert command.active_compute_pass is None
-        assert command.active_copy_pass is None
-        render_pass = command.active_render_pass
+        assert command.compute_pass is None
+        assert command.copy_pass is None
+        render_pass = command.render_pass
         assert render_pass is not None
         assert render_pass.color_target.size == display.pixel_size
         assert render_pass.depth_target is not None
@@ -292,7 +292,7 @@ def test_render_callback_exposes_command_buffer(fixture: RenderFixture) -> None:
     assert len(recorded) == 1
     assert fixture.render.command_buffer is None
     assert recorded[0].display is None
-    assert recorded[0].active_render_pass is None
+    assert recorded[0].render_pass is None
 
     fixture.render.remove_render_callback(connection_id)
     fixture.render_frame()

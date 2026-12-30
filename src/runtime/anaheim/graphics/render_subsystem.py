@@ -257,7 +257,7 @@ class RenderSubsystem(EngineSubsystem):
         color_target: GPUTarget,
         depth_target: GPUTarget,
     ) -> None:
-        with command_buffer.render_pass(
+        with command_buffer.begin_render_pass(
             GPUColorTargetOptions(
                 target=color_target,
                 load_op=GPULoadOp.CLEAR,

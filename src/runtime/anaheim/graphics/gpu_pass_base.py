@@ -28,7 +28,7 @@ class GPUPassBase[THandle](ABC):
 
         return self._handle
 
-    def _require_active(self) -> None:
+    def _require_open(self) -> None:
         if self._handle is None:
             raise RuntimeError("이미 종료된 GPU 패스에는 명령을 기록할 수 없습니다.")
 
