@@ -18,8 +18,9 @@ from anaheim.platform import (
     InputPhase,
     InputSubsystem,
     KeyCode,
+    MouseValue,
 )
-from anaheim.platform.input_provider import InputProvider
+from anaheim.platform.input_states import InputValue
 
 from .conftest import MockGLFW, MockWindowState
 
@@ -68,16 +69,16 @@ def test_action_values_and_phases() -> None:
     for signal in (action.started, action.performed, action.canceled):
         signal.connect(received.append)
 
-    provider: InputProvider = InputProvider(keys={KeyCode.W, KeyCode.D, KeyCode.RIGHT})
-    action._evaluate(provider)
+    held: InputValue = InputValue(frozenset({KeyCode.W, KeyCode.D, KeyCode.RIGHT}))
+    action._evaluate(held, InputValue())
     assert action.value == (1.0, 1.0)
     assert (action.is_active, action.was_pressed, action.was_released) == (True, True, False)
 
-    action._evaluate(provider)
+    action._evaluate(held, held)
     assert (action.is_active, action.was_pressed, action.was_released) == (True, False, False)
 
-    provider.keys |= {KeyCode.A, KeyCode.LEFT, KeyCode.S}
-    action._evaluate(provider)
+    opposed: InputValue = InputValue(held.pressed | {KeyCode.A, KeyCode.LEFT, KeyCode.S})
+    action._evaluate(opposed, held)
     assert (action.is_active, action.was_pressed, action.was_released) == (False, False, True)
     assert received == [
         InputActionContext(InputPhase.STARTED, (1.0, 1.0)),
@@ -86,7 +87,7 @@ def test_action_values_and_phases() -> None:
         InputActionContext(InputPhase.CANCELED, (0.0, 0.0)),
     ]
 
-    action._evaluate(provider)
+    action._evaluate(opposed, opposed)
     assert not action.was_released
     assert len(received) == 4
 
@@ -99,13 +100,13 @@ def test_subsystem_evaluates_keyboard_and_mouse_actions(fixture: _InputFixture) 
     left_shift: InputAction = fixture.input.add_action("left_shift")
     left_shift.add_button_binding(KeyCode.LEFT_SHIFT)
     fire: InputAction = fixture.input.add_action("fire")
-    fire.add_mouse_button_binding(ButtonCode.X2)
+    fire.add_button_binding(ButtonCode.X2)
     position: InputAction = fixture.input.add_action("position")
-    position.add_mouse_position_binding()
+    position.add_mouse_binding(MouseValue.POSITION)
     look: InputAction = fixture.input.add_action("look")
-    look.add_mouse_delta_binding()
+    look.add_mouse_binding(MouseValue.DELTA)
     zoom: InputAction = fixture.input.add_action("zoom")
-    zoom.add_mouse_wheel_binding()
+    zoom.add_mouse_binding(MouseValue.WHEEL)
     fixture.tick()
     assert fixture.input.active_display is display
 
@@ -150,7 +151,7 @@ def test_focus_change_cancels_and_resynchronizes(fixture: _InputFixture) -> None
     fixture.focus(first_handle, False)
     fixture.tick()
     assert fixture.input.active_display is None
-    assert action.was_released
+    assert not action.was_released
     assert phases == [InputPhase.STARTED, InputPhase.CANCELED]
 
     fixture.focus(second_handle, True)
@@ -176,7 +177,7 @@ def test_disabled_input_is_not_collected(fixture: _InputFixture) -> None:
 
     fixture.input.is_input_enabled = False
     fixture.tick()
-    assert action.was_released and not action.is_active
+    assert not action.is_active and not action.was_released
 
     fixture.input.is_input_enabled = True
     fixture.tick()
@@ -201,6 +202,49 @@ def test_focus_switch_in_one_frame_cancels_held_action(fixture: _InputFixture) -
     fixture.tick()
     assert phases == [InputPhase.STARTED, InputPhase.CANCELED]
     assert action.is_active
+
+
+def test_binding_added_while_held_is_not_a_new_press(fixture: _InputFixture) -> None:
+    """누르고 있던 키를 연결하면 새 누름으로 보지 않고, 같은 프레임에 새로 누른 키는 인식하는지 검증합니다."""
+    _, _, state = fixture.open_window()
+    state.pressed_keys = {glfw.KEY_SPACE}
+    fixture.tick()
+    pause: InputAction = fixture.input.add_action("pause")
+    pause.add_button_binding(KeyCode.SPACE)
+    minimap: InputAction = fixture.input.add_action("minimap")
+    minimap.add_button_binding(KeyCode.M)
+    started: list[str] = []
+    pause.started.connect(lambda _: started.append("pause"))
+    minimap.started.connect(lambda _: started.append("minimap"))
+
+    state.pressed_keys = {glfw.KEY_SPACE, glfw.KEY_M}
+    fixture.tick()
+    assert pause.is_active and not pause.was_pressed
+    assert minimap.was_pressed
+    assert started == ["minimap"]
+
+    state.pressed_keys = set()
+    fixture.tick()
+    assert pause.was_released
+    state.pressed_keys = {glfw.KEY_SPACE}
+    fixture.tick()
+    assert started == ["minimap", "pause"]
+
+
+def test_clear_bindings_cancels_active_action(fixture: _InputFixture) -> None:
+    """활성 액션의 바인딩을 지우면 뗀 것이 아니라 취소로 알리는지 검증합니다."""
+    _, _, state = fixture.open_window()
+    action: InputAction = fixture.input.add_action("charge")
+    action.add_button_binding(KeyCode.Q)
+    canceled: list[InputActionContext] = []
+    action.canceled.connect(canceled.append)
+    fixture.tick()
+    state.pressed_keys = {glfw.KEY_Q}
+    fixture.tick()
+    action.clear_bindings()
+    fixture.tick()
+    assert not action.is_active and not action.was_released
+    assert canceled == [InputActionContext(InputPhase.CANCELED, (0.0, 0.0))]
 
 
 def test_cursor_lock_follows_active_display(fixture: _InputFixture) -> None:
