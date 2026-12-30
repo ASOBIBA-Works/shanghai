@@ -16,7 +16,6 @@ from .display_events import (
     DisplayMoveEvent,
     DisplayResizeEvent,
 )
-from .display_subsystem import DisplaySubsystem
 from .event import Event
 
 if TYPE_CHECKING:
@@ -66,12 +65,9 @@ class EventSubsystem(EngineSubsystem):
             계속 진행 상태
 
         Note:
-            폴링 중 발생한 창 이벤트는 DisplaySubsystem이 연결한 콜백을 거쳐 지연 큐에 추가됩니다.
+            폴링 중 발생한 창 이벤트는 각 창에 연결된 콜백을 거쳐 지연 큐에 추가됩니다.
         """
-        # GLFW는 DisplaySubsystem이 초기화하므로, 등록되지 않았다면 폴링할 수 없습니다.
-        if context.engine.get_subsystem(DisplaySubsystem) is not None:
-            glfw.poll_events()
-
+        glfw.poll_events()
         return SystemStatus.CONTINUE
 
     @override

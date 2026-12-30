@@ -19,6 +19,7 @@ from .display_events import (
     DisplayMoveEvent,
     DisplayResizeEvent,
 )
+from .event_subsystem import EventSubsystem
 
 if TYPE_CHECKING:
     # glfw가 공개 타입을 제공하지 않아 스텁의 비공개 별칭을 타입 검사에만 사용합니다.
@@ -127,9 +128,12 @@ class DisplaySubsystem(EngineSubsystem):
 
         window: Display = Display(next(self._display_ids), handle)
         self._windows[window.id] = window
-        self._push_event(DisplayCreateEvent(display_id=window.id))
+        _push_event(self._context, DisplayCreateEvent(display_id=window.id))
+        event_subsystem: EventSubsystem | None = _find_event_subsystem(self._context)
         try:
-            self._connect_callbacks(window, handle)
+            if event_subsystem is not None:
+                _connect_callbacks(window, handle, event_subsystem)
+
             if options.position is not None:
                 window.position = options.position
 
@@ -209,7 +213,7 @@ class DisplaySubsystem(EngineSubsystem):
         finally:
             del self._windows[display_id]
 
-        self._push_event(DisplayDestroyEvent(display_id=display_id))
+        _push_event(self._context, DisplayDestroyEvent(display_id=display_id))
         return True
 
     def _apply_show_mode(self, handle: GLFWWindow, show_mode: DisplayShowMode) -> None:
@@ -238,34 +242,37 @@ class DisplaySubsystem(EngineSubsystem):
         mode: GLFWVideoMode = glfw.get_video_mode(monitor)
         glfw.set_window_monitor(handle, monitor, 0, 0, mode.size.width, mode.size.height, mode.refresh_rate)
 
-    def _connect_callbacks(self, window: Display, handle: GLFWWindow) -> None:
-        display_id: int = window.id
 
-        def on_close(_: GLFWWindow) -> None:
-            window.should_close = True
-            self._push_event(DisplayCloseEvent(display_id=display_id))
+def _connect_callbacks(window: Display, handle: GLFWWindow, event_subsystem: EventSubsystem) -> None:
+    display_id: int = window.id
 
-        def on_focus(_: GLFWWindow, focused: int) -> None:
-            self._push_event(DisplayFocusEvent(display_id=display_id, is_focused=bool(focused)))
+    def on_close(_: GLFWWindow) -> None:
+        window.should_close = True
+        event_subsystem.push_event(DisplayCloseEvent(display_id=display_id))
 
-        def on_move(_: GLFWWindow, x: int, y: int) -> None:
-            self._push_event(DisplayMoveEvent(display_id=display_id, position=(x, y)))
+    def on_focus(_: GLFWWindow, focused: int) -> None:
+        event_subsystem.push_event(DisplayFocusEvent(display_id=display_id, is_focused=bool(focused)))
 
-        def on_resize(_: GLFWWindow, width: int, height: int) -> None:
-            self._push_event(DisplayResizeEvent(display_id=display_id, client_size=(width, height)))
+    def on_move(_: GLFWWindow, x: int, y: int) -> None:
+        event_subsystem.push_event(DisplayMoveEvent(display_id=display_id, position=(x, y)))
 
-        glfw.set_window_close_callback(handle, on_close)
-        glfw.set_window_focus_callback(handle, on_focus)
-        glfw.set_window_pos_callback(handle, on_move)
-        glfw.set_window_size_callback(handle, on_resize)
+    def on_resize(_: GLFWWindow, width: int, height: int) -> None:
+        event_subsystem.push_event(DisplayResizeEvent(display_id=display_id, client_size=(width, height)))
 
-    def _push_event(self, event: DisplayEvent) -> None:
-        if self._context is None:
-            return
+    glfw.set_window_close_callback(handle, on_close)
+    glfw.set_window_focus_callback(handle, on_focus)
+    glfw.set_window_pos_callback(handle, on_move)
+    glfw.set_window_size_callback(handle, on_resize)
 
-        # display_subsystem과 event_subsystem 간 순환 임포트를 피하기 위해 지연 임포트합니다.
-        from .event_subsystem import EventSubsystem
 
-        event_subsystem: EventSubsystem | None = self._context.engine.get_subsystem(EventSubsystem)
-        if event_subsystem is not None:
-            event_subsystem.push_event(event)
+def _find_event_subsystem(context: SystemContext | None) -> EventSubsystem | None:
+    if context is None:
+        return None
+
+    return context.engine.get_subsystem(EventSubsystem)
+
+
+def _push_event(context: SystemContext | None, event: DisplayEvent) -> None:
+    event_subsystem: EventSubsystem | None = _find_event_subsystem(context)
+    if event_subsystem is not None:
+        event_subsystem.push_event(event)

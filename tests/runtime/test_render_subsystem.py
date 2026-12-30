@@ -316,8 +316,10 @@ def test_render_callback_cannot_detach_other_display(fixture: RenderFixture) -> 
 
 def test_swap_chain_is_released_before_window_is_destroyed(fixture: RenderFixture, mock_glfw: MockGLFW) -> None:
     """닫기 요청 시 창보다 스왑 체인이 먼저 해제되는지 검증합니다."""
-    display: Display = fixture.displays.create_display()
     fixture.startup()
+    display: Display = fixture.displays.create_display()
+    assert fixture.events.on_tick(fixture.context) is SystemStatus.CONTINUE
+    assert fixture.render.has_swap_chain(display.id)
     (handle,) = mock_glfw.windows
     mock_glfw.emit(handle, "close")
     assert fixture.events.on_pre_tick(fixture.context) is SystemStatus.CONTINUE

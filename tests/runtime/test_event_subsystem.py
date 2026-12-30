@@ -129,10 +129,19 @@ def test_on_tick_clears_read_buffer_even_on_listener_error(context: SystemContex
     assert attempts == 1
 
 
-def test_on_pre_tick_skips_polling_without_display_subsystem(mock_glfw: MockGLFW, context: SystemContext) -> None:
-    """DisplaySubsystem이 없으면 초기화되지 않은 GLFW를 폴링하지 않는지 검증합니다."""
-    assert EventSubsystem().on_pre_tick(context) is SystemStatus.CONTINUE
-    assert ("poll_events",) not in mock_glfw.calls
+def test_window_callbacks_are_not_connected_without_event_subsystem(mock_glfw: MockGLFW) -> None:
+    """EventSubsystem이 없으면 창 콜백을 연결하지 않고 창을 생성·종료하는지 검증합니다."""
+    engine: Engine = Engine()
+    display_subsystem: DisplaySubsystem = engine.add_subsystem(DisplaySubsystem)
+    context: SystemContext = SystemContext(engine, App())
+    assert engine.startup(context) is SystemStatus.CONTINUE
+
+    display_subsystem.create_display()
+    (window,) = mock_glfw.windows.values()
+    assert window.callbacks == {}
+
+    engine.shutdown(context)
+    assert mock_glfw.windows == {}
 
 
 def test_on_pre_tick_translates_window_events_and_sets_should_close(mock_glfw: MockGLFW) -> None:
