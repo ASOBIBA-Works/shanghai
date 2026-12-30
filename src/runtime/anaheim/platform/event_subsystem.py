@@ -17,6 +17,7 @@ from .display_events import (
     DisplayResizeEvent,
 )
 from .event import Event
+from .input_events import InputScrollEvent
 
 if TYPE_CHECKING:
     from ..core import SystemContext
@@ -28,6 +29,7 @@ _SUPPORTED_EVENT_TYPES: Final[tuple[type[Event], ...]] = (
     DisplayFocusEvent,
     DisplayMoveEvent,
     DisplayResizeEvent,
+    InputScrollEvent,
 )
 
 
