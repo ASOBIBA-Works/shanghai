@@ -11,8 +11,10 @@ from .core import (
     System,
     SystemContext,
     SystemStatus,
+    TimeSubsystem,
 )
 from .platform import (
+    ButtonCode,
     Display,
     DisplayCloseEvent,
     DisplayCreateEvent,
@@ -26,12 +28,20 @@ from .platform import (
     DisplaySubsystem,
     Event,
     EventSubsystem,
+    InputAction,
+    InputActionContext,
+    InputEvent,
+    InputPhase,
+    InputScrollEvent,
+    InputSubsystem,
+    KeyCode,
 )
 from .runtime import do_something
 
 __all__ = [
     "App",
     "AppSubsystem",
+    "ButtonCode",
     "ConnectionID",
     "Display",
     "DisplayCloseEvent",
@@ -48,10 +58,18 @@ __all__ = [
     "EngineSubsystem",
     "Event",
     "EventSubsystem",
+    "InputAction",
+    "InputActionContext",
+    "InputEvent",
+    "InputPhase",
+    "InputScrollEvent",
+    "InputSubsystem",
+    "KeyCode",
     "Signal",
     "Subsystem",
     "System",
     "SystemContext",
     "SystemStatus",
+    "TimeSubsystem",
     "do_something",
 ]
