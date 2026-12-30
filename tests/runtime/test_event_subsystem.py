@@ -19,6 +19,7 @@ from anaheim.platform import (
     DisplayShowMode,
     DisplaySubsystem,
     EventSubsystem,
+    InputScrollEvent,
 )
 
 from .conftest import MockGLFW
@@ -160,6 +161,7 @@ def test_on_pre_tick_translates_window_events_and_sets_should_close(mock_glfw: M
         DisplayFocusEvent,
         DisplayMoveEvent,
         DisplayResizeEvent,
+        InputScrollEvent,
     ):
         event_subsystem.add_listener(event_type, received.append)
 
@@ -168,6 +170,7 @@ def test_on_pre_tick_translates_window_events_and_sets_should_close(mock_glfw: M
     mock_glfw.emit(handle, "size", 800, 600)
     mock_glfw.emit(handle, "focus", 1)
     mock_glfw.emit(handle, "focus", 0)
+    mock_glfw.emit(handle, "scroll", 0.5, -1.0)
     mock_glfw.emit(handle, "close")
 
     assert event_subsystem.on_pre_tick(context) is SystemStatus.CONTINUE
@@ -181,6 +184,7 @@ def test_on_pre_tick_translates_window_events_and_sets_should_close(mock_glfw: M
         DisplayResizeEvent(display_id=window.id, client_size=(800, 600)),
         DisplayFocusEvent(display_id=window.id, is_focused=True),
         DisplayFocusEvent(display_id=window.id, is_focused=False),
+        InputScrollEvent(display_id=window.id, offset=(0.5, -1.0)),
         DisplayCloseEvent(display_id=window.id),
     ]
 

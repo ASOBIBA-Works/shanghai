@@ -15,6 +15,7 @@ from anaheim.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
 from anaheim.platform import display as display_module
 from anaheim.platform import display_subsystem as display_subsystem_module
 from anaheim.platform import event_subsystem as event_subsystem_module
+from anaheim.platform import input_subsystem as input_subsystem_module
 
 from .gpu_helpers import GPUTester
 
@@ -44,6 +45,18 @@ class MockWindowState:
     callbacks: dict[str, Callable[..., None]] = field(default_factory=dict)
     """이벤트 종류별로 등록된 콜백."""
 
+    pressed_keys: set[int] = field(default_factory=set)
+    """눌려 있는 GLFW 키."""
+
+    pressed_buttons: set[int] = field(default_factory=set)
+    """눌려 있는 GLFW 마우스 버튼."""
+
+    cursor_position: tuple[float, float] = (0.0, 0.0)
+    """클라이언트 영역 기준 커서 좌표."""
+
+    cursor_mode: int = glfw.CURSOR_NORMAL
+    """현재 커서 모드."""
+
 
 class MockGLFW:
     """플랫폼 계층 단위 테스트용 모의 GLFW 모듈을 제공합니다."""
@@ -53,10 +66,15 @@ class MockGLFW:
     NO_API: int = glfw.NO_API
     VISIBLE: int = glfw.VISIBLE
     AUTO_ICONIFY: int = glfw.AUTO_ICONIFY
+    FOCUSED: int = glfw.FOCUSED
     ICONIFIED: int = glfw.ICONIFIED
     RESIZABLE: int = glfw.RESIZABLE
     DECORATED: int = glfw.DECORATED
     FLOATING: int = glfw.FLOATING
+    PRESS: int = glfw.PRESS
+    CURSOR: int = glfw.CURSOR
+    CURSOR_NORMAL: int = glfw.CURSOR_NORMAL
+    CURSOR_DISABLED: int = glfw.CURSOR_DISABLED
     PLATFORM_WIN32: int = glfw.PLATFORM_WIN32
     PLATFORM_COCOA: int = glfw.PLATFORM_COCOA
     PLATFORM_WAYLAND: int = glfw.PLATFORM_WAYLAND
@@ -84,12 +102,18 @@ class MockGLFW:
     ) -> object:
         """테스트용 모의 창 핸들을 등록하고 반환합니다."""
         handle: object = object()
-        merged: dict[int, int] = {self.ICONIFIED: 0, self.RESIZABLE: 1, self.DECORATED: 1, self.FLOATING: 0}
+        merged: dict[int, int] = {
+            self.FOCUSED: 0,
+            self.ICONIFIED: 0,
+            self.RESIZABLE: 1,
+            self.DECORATED: 1,
+            self.FLOATING: 0,
+        }
         merged.update(attributes or {})
         self.windows[handle] = MockWindowState(title, position, size, frame, merged)
         return handle
 
-    def emit(self, handle: object, kind: str, *args: int) -> None:
+    def emit(self, handle: object, kind: str, *args: float) -> None:
         """다음 poll_events에서 지정한 창의 콜백이 호출되도록 예약합니다."""
         self.pending_events.append(lambda: self.windows[handle].callbacks[kind](handle, *args))
 
@@ -200,6 +224,22 @@ class MockGLFW:
     def set_window_size_callback(self, window: object, callback: Callable[..., None]) -> None:
         self.windows[window].callbacks["size"] = callback
 
+    def set_scroll_callback(self, window: object, callback: Callable[..., None]) -> None:
+        self.windows[window].callbacks["scroll"] = callback
+
+    def get_key(self, window: object, key: int) -> int:
+        return int(key in self.windows[window].pressed_keys)
+
+    def get_mouse_button(self, window: object, button: int) -> int:
+        return int(button in self.windows[window].pressed_buttons)
+
+    def get_cursor_pos(self, window: object) -> tuple[float, float]:
+        return self.windows[window].cursor_position
+
+    def set_input_mode(self, window: object, mode: int, value: int) -> None:
+        if self._record("set_input_mode", mode, value):
+            self.windows[window].cursor_mode = value
+
     def get_platform(self) -> int:
         return self.platform
 
@@ -235,7 +275,7 @@ class MockGLFW:
 def mock_glfw(monkeypatch: pytest.MonkeyPatch) -> MockGLFW:
     """플랫폼 모듈의 GLFW 참조를 모의 구현으로 교체합니다."""
     mock: MockGLFW = MockGLFW()
-    for module in (display_module, display_subsystem_module, event_subsystem_module):
+    for module in (display_module, display_subsystem_module, event_subsystem_module, input_subsystem_module):
         monkeypatch.setattr(module, "glfw", mock)
     return mock
 
