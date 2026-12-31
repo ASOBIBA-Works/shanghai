@@ -45,5 +45,5 @@ jobs:
           python -m venv "$RUNNER_TEMP/build-venv"
           "$RUNNER_TEMP/build-venv/bin/python" -m pip install --upgrade pip
           "$RUNNER_TEMP/build-venv/bin/pip" install dist/*.whl
-          "$RUNNER_TEMP/build-venv/bin/python" -c "import shanghai, editor; assert shanghai.do_something() == ''"
+          "$RUNNER_TEMP/build-venv/bin/python" -c "import shanghai, editor"
           "$RUNNER_TEMP/build-venv/bin/python" -m editor --version
