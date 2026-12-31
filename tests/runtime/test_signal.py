@@ -33,8 +33,8 @@ def test_emit_with_no_args_and_multiple_args() -> None:
     multi_arg_signal: Signal[int, str, bool] = Signal()
     received: list[tuple[int, str, bool]] = []
     multi_arg_signal.connect(lambda count, name, active: received.append((count, name, active)))
-    multi_arg_signal.emit(42, "anaheim", True)
-    assert received == [(42, "anaheim", True)]
+    multi_arg_signal.emit(42, "shanghai", True)
+    assert received == [(42, "shanghai", True)]
 
 
 def test_disconnect_ignores_unknown_and_disconnected_ids() -> None:
