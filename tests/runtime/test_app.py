@@ -6,7 +6,7 @@ from typing import Any, cast, override
 
 import pytest
 
-from anaheim.core import App, AppSubsystem, Engine, EngineSubsystem, SystemContext, SystemStatus
+from shanghai.core import App, AppSubsystem, Engine, EngineSubsystem, SystemContext, SystemStatus
 
 
 class _DefaultAppSubsystem(AppSubsystem):

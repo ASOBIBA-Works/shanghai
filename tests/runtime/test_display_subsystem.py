@@ -6,8 +6,8 @@ from typing import Any, cast
 
 import pytest
 
-from anaheim.core import App, Engine, SystemContext, SystemStatus
-from anaheim.platform import Display, DisplayOptions, DisplayShowMode, DisplaySubsystem
+from shanghai.core import App, Engine, SystemContext, SystemStatus
+from shanghai.platform import Display, DisplayOptions, DisplayShowMode, DisplaySubsystem
 
 from .conftest import MockGLFW
 

@@ -7,7 +7,7 @@ from typing import Any, cast, override
 
 import pytest
 
-from anaheim.core import App, Engine, Subsystem, System, SystemContext, SystemStatus
+from shanghai.core import App, Engine, Subsystem, System, SystemContext, SystemStatus
 
 
 class _RecordingSubsystem(Subsystem):

@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 import wgpu
 
-from anaheim.core import App, ConnectionID, Engine, SystemContext, SystemStatus
-from anaheim.graphics import (
+from shanghai.core import App, ConnectionID, Engine, SystemContext, SystemStatus
+from shanghai.graphics import (
     GPUColorTargetDescription,
     GPUCommandBuffer,
     GPUDevice,
@@ -28,7 +28,7 @@ from anaheim.graphics import (
     GPUVertexElementFormat,
     RenderSubsystem,
 )
-from anaheim.platform import Display, DisplayOptions, DisplaySubsystem, EventSubsystem
+from shanghai.platform import Display, DisplayOptions, DisplaySubsystem, EventSubsystem
 
 from .conftest import MockGLFW
 

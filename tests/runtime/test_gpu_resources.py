@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from anaheim.graphics import (
+from shanghai.graphics import (
     GPUBuffer,
     GPUBufferOptions,
     GPUBufferUsage,
@@ -22,7 +22,7 @@ from anaheim.graphics import (
     GPUTransferBufferUsage,
     RenderSubsystem,
 )
-from anaheim.graphics import gpu_device as gpu_device_module
+from shanghai.graphics import gpu_device as gpu_device_module
 
 from .gpu_helpers import GPUTester
 

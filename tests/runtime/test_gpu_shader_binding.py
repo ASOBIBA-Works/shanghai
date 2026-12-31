@@ -6,7 +6,7 @@ import struct
 
 import pytest
 
-from anaheim.graphics import (
+from shanghai.graphics import (
     GPUBuffer,
     GPUBufferUsage,
     GPUColorTargetOptions,
@@ -27,7 +27,7 @@ from anaheim.graphics import (
     GPUTextureType,
     GPUTextureUsage,
 )
-from anaheim.graphics.gpu_shader_binding import (
+from shanghai.graphics.gpu_shader_binding import (
     COMPUTE_BINDING_RULES,
     FRAGMENT_BINDING_RULES,
     GPUShaderBinding,

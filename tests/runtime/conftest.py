@@ -11,11 +11,11 @@ import glfw
 import pytest
 import wgpu
 
-from anaheim.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
-from anaheim.platform import display as display_module
-from anaheim.platform import display_subsystem as display_subsystem_module
-from anaheim.platform import event_subsystem as event_subsystem_module
-from anaheim.platform import input_subsystem as input_subsystem_module
+from shanghai.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
+from shanghai.platform import display as display_module
+from shanghai.platform import display_subsystem as display_subsystem_module
+from shanghai.platform import event_subsystem as event_subsystem_module
+from shanghai.platform import input_subsystem as input_subsystem_module
 
 from .gpu_helpers import GPUTester
 

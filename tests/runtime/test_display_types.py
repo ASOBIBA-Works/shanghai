@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import pytest
 
-from anaheim.platform import (
+from shanghai.platform import (
     DisplayCloseEvent,
     DisplayCreateEvent,
     DisplayDestroyEvent,
