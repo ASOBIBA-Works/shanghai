@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 import wgpu
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 VERTEX_RESOURCE_GROUP: Final[int] = 0
 """정점 셰이더의 읽기 전용 리소스 그룹 번호."""

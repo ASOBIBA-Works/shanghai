@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, Final
+from typing import ClassVar, Final
 
 import wgpu
 
 from ._shader_binding import MAX_UNIFORM_SLOTS, GPUShaderBinding, GPUShaderBindingKind, group_shader_bindings
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 type _NativeResource = wgpu.GPUBuffer | wgpu.GPUSampler | wgpu.GPUTextureView
 

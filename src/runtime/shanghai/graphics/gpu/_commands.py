@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, override
 
@@ -13,8 +14,6 @@ from ._passes import GPUColorTargetOptions, GPUComputePass, GPUCopyPass, GPUDept
 from ._shader_binding import COMPUTE_READ_WRITE_GROUP
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
-
     from ...platform import Display
     from ._base import GPUPassBase
     from ._buffers import GPUBuffer

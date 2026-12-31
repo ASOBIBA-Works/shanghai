@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, ClassVar, override
@@ -23,8 +24,6 @@ from ._shader_binding import (
 from ._textures import GPUTextureType
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from ._binding import GPUBindingState
     from ._buffers import GPUBuffer, GPUTransferBuffer
     from ._pipelines import GPUComputePipeline, GPUGraphicsPipeline

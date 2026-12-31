@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING, override
@@ -13,8 +14,6 @@ from ._buffers import GPUIndexElementSize
 from ._textures import GPUTextureFormat
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from ._binding import GPUPipelineBindingLayout
     from ._device import GPUDevice
     from ._shader_binding import GPUShaderBinding

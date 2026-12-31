@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, ClassVar, Final, Self
@@ -57,8 +58,6 @@ from ._textures import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from ...platform import Display
 
 
