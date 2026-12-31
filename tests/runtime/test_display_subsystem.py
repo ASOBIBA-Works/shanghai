@@ -230,8 +230,6 @@ def test_on_shutdown_destroys_all_windows_and_terminates_glfw(mock_glfw: MockGLF
     subsystem.on_shutdown(context)
     assert subsystem.display_count == 0
     destroy_indices: list[int] = [index for index, call in enumerate(mock_glfw.calls) if call[0] == "destroy_window"]
-    quit_index: int = next(
-        index for index, call in enumerate(mock_glfw.calls) if call == ("terminate",)
-    )
+    quit_index: int = next(index for index, call in enumerate(mock_glfw.calls) if call == ("terminate",))
     assert len(destroy_indices) == 2
     assert max(destroy_indices) < quit_index
