@@ -11,11 +11,8 @@ import glfw
 import pytest
 import wgpu
 
-from shanghai.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
-from shanghai.platform import display as display_module
-from shanghai.platform import display_subsystem as display_subsystem_module
-from shanghai.platform import event_subsystem as event_subsystem_module
-from shanghai.platform import input_subsystem as input_subsystem_module
+from shanghai.graphics.gpu import GPUDevice, GPUDeviceOptions
+from shanghai.platform import _display, _events, _glfw, _input
 
 from .gpu_helpers import GPUTester
 
@@ -275,7 +272,7 @@ class MockGLFW:
 def mock_glfw(monkeypatch: pytest.MonkeyPatch) -> MockGLFW:
     """플랫폼 모듈의 GLFW 참조를 모의 구현으로 교체합니다."""
     mock: MockGLFW = MockGLFW()
-    for module in (display_module, display_subsystem_module, event_subsystem_module, input_subsystem_module):
+    for module in (_display, _events, _glfw, _input):
         monkeypatch.setattr(module, "glfw", mock)
     return mock
 
@@ -294,7 +291,7 @@ def gpu_backend(request: pytest.FixtureRequest) -> str:
 @pytest.fixture(scope="module")
 def gpu_device(gpu_backend: str) -> Iterator[GPUDevice]:
     """모듈 안의 테스트가 공유하는 실제 GPU 장치를 제공합니다."""
-    device: GPUDevice = RenderSubsystem()._create_device(GPUDeviceOptions(driver_name=gpu_backend))
+    device: GPUDevice = GPUDevice.create(GPUDeviceOptions(driver_name=gpu_backend))
     yield device
     device.wait_for_idle()
     device.release()

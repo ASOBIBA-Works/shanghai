@@ -1,8 +1,31 @@
-"""GPU 패스의 공통 핸들과 종료 상태 계약을 정의합니다."""
+"""GPU 리소스와 패스가 공유하는 수명 계약을 정의합니다."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ._device import GPUDevice
+
+
+class GPUResource(ABC):
+    """GPU 장치에서 생성한 리소스의 공통 해제 계약을 제공합니다."""
+
+    @property
+    @abstractmethod
+    def is_valid(self) -> bool:
+        """해당 리소스의 네이티브 핸들이 아직 유효한지 반환합니다."""
+        ...
+
+    @abstractmethod
+    def release(self, device: GPUDevice) -> None:
+        """해당 리소스가 보유한 GPU 핸들을 해제합니다.
+
+        Args:
+            device: 해당 리소스를 생성한 GPU 장치
+        """
+        ...
 
 
 class GPUPassBase[THandle](ABC):

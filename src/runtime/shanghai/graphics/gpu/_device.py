@@ -1,24 +1,43 @@
-"""GPU 장치와 리소스·파이프라인·명령 버퍼·스왑 체인 생성 기능을 제공합니다."""
+"""GPU 장치 생성과 리소스·파이프라인·명령 버퍼·스왑 체인 생성 기능을 제공합니다."""
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar
+from functools import cache
+from typing import TYPE_CHECKING, ClassVar, Final, Self
 
 import wgpu
+from wgpu.backends.wgpu_native.extras import set_instance_extras
 
-from .gpu_binding_state import GPUBindingPool, GPUPipelineBindingLayout
-from .gpu_buffer import GPUBuffer, GPUBufferOptions, GPUBufferUsage, GPUIndexElementSize
-from .gpu_command_buffer import GPUCommandBuffer
-from .gpu_compute_pipeline import GPUComputePipeline, GPUComputePipelineOptions
-from .gpu_fence import GPUFence
-from .gpu_graphics_pipeline import GPUFillMode, GPUGraphicsPipeline, GPUGraphicsPipelineOptions, GPUPrimitiveTopology
-from .gpu_mesh import GPUMesh, GPUMeshOptions
-from .gpu_resource import _align_copy_size, _write_native_buffer
-from .gpu_sampler import GPUSampler, GPUSamplerOptions
-from .gpu_shader import GPUShader, GPUShaderOptions, GPUShaderStage
-from .gpu_shader_binding import (
+from ._binding import GPUBindingPool, GPUPipelineBindingLayout
+from ._buffers import (
+    GPUBuffer,
+    GPUBufferOptions,
+    GPUBufferUsage,
+    GPUIndexElementSize,
+    GPUMesh,
+    GPUMeshOptions,
+    GPUTransferBuffer,
+    GPUTransferBufferOptions,
+    _align_copy_size,
+    _write_native_buffer,
+)
+from ._commands import GPUCommandBuffer, GPUFence
+from ._pipelines import (
+    GPUComputePipeline,
+    GPUComputePipelineOptions,
+    GPUGraphicsPipeline,
+    GPUGraphicsPipelineOptions,
+    GPUShader,
+    GPUShaderOptions,
+    GPUShaderStage,
+    _build_color_target,
+    _build_depth_stencil_state,
+    _build_primitive_state,
+    _build_vertex_buffers,
+)
+from ._shader_binding import (
     COMPUTE_BINDING_RULES,
     FRAGMENT_BINDING_RULES,
     VERTEX_BINDING_RULES,
@@ -26,22 +45,21 @@ from .gpu_shader_binding import (
     GPUShaderBindingRules,
     parse_shader_bindings,
 )
-from .gpu_swap_chain import GPUSwapChain
-from .gpu_texture import GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureType, GPUTextureUsage
-from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions
+from ._swap_chain import GPUSwapChain
+from ._textures import (
+    GPUSampler,
+    GPUSamplerOptions,
+    GPUTexture,
+    GPUTextureFormat,
+    GPUTextureOptions,
+    GPUTextureType,
+    GPUTextureUsage,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ..platform import Display
-    from .gpu_graphics_pipeline import (
-        GPUColorTargetBlendState,
-        GPUColorTargetDescription,
-        GPUDepthStencilState,
-        GPURasterizerState,
-        GPUVertexAttribute,
-        GPUVertexBufferDescription,
-    )
+    from ...platform import Display
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,11 +73,23 @@ class GPUDeviceOptions:
     """명시적으로 선택할 wgpu 백엔드 이름(예: D3D12, Vulkan, Metal), 미지정 시 자동 선택."""
 
 
+_DEFAULT_DEVICE_OPTIONS: Final[GPUDeviceOptions] = GPUDeviceOptions()
+
+
 class GPUDevice:
     """GPU 장치의 수명과 모든 하위 GPU 리소스 생성을 제공합니다."""
 
     _FENCE_POLL_INTERVAL: ClassVar[float] = 0.0005
     """여러 펜스 중 하나를 기다릴 때 완료 여부를 확인하는 간격(초)."""
+
+    _ADAPTER_PRIORITIES: ClassVar[dict[str, int]] = {"DiscreteGPU": 0, "IntegratedGPU": 1, "CPU": 3}
+    """어댑터 유형별 선택 순위, 낮을수록 우선하며 CPU는 WARP 같은 소프트웨어 렌더러."""
+
+    _UNKNOWN_ADAPTER_PRIORITY: ClassVar[int] = 2
+    """유형을 알 수 없는 어댑터의 선택 순위."""
+
+    _OPTIONAL_FEATURES: ClassVar[tuple[str, ...]] = ("polygon-mode-line", "depth32float-stencil8")
+    """어댑터가 지원할 때만 활성화할 wgpu 장치 기능 이름."""
 
     def __init__(self, handle: wgpu.GPUDevice) -> None:
         """이미 생성된 wgpu 장치를 감싸 초기화합니다.
@@ -69,6 +99,30 @@ class GPUDevice:
         """
         self._handle: wgpu.GPUDevice | None = handle
         self._binding_pool: GPUBindingPool = GPUBindingPool(handle)
+
+    @classmethod
+    def create(cls, options: GPUDeviceOptions = _DEFAULT_DEVICE_OPTIONS) -> Self:
+        """옵션에 맞는 어댑터를 선택해 GPU 장치를 생성합니다.
+
+        Args:
+            options: 장치 생성 옵션
+
+        Returns:
+            새로 생성한 GPU 장치
+
+        Raises:
+            RuntimeError: 조건에 맞는 어댑터가 없거나 장치 생성에 실패한 경우
+        """
+        try:
+            if options.debug_mode:
+                cls._enable_debug()
+
+            adapter: wgpu.GPUAdapter = cls._select_adapter(options.driver_name)
+            # 장치마다 지원 여부가 다른 기능은 어댑터가 지원할 때만 켭니다.
+            features: list[str] = [feature for feature in cls._OPTIONAL_FEATURES if feature in adapter.features]
+            return cls(adapter.request_device_sync(required_features=features))
+        except RuntimeError as error:
+            raise RuntimeError(f"GPU 장치 생성에 실패했습니다. {error}") from error
 
     @property
     def is_valid(self) -> bool:
@@ -293,21 +347,21 @@ class GPUDevice:
         native_device: wgpu.GPUDevice = self._native_device
         depth_stencil: wgpu.DepthStencilState | None = None
         if options.depth_stencil_format is not None:
-            depth_stencil = self._build_depth_stencil_state(
+            depth_stencil = _build_depth_stencil_state(
                 options.depth_stencil_format, options.depth_stencil_state, options.rasterizer_state
             )
 
         vertex: wgpu.VertexState = wgpu.VertexState(
             module=options.vertex_shader._native_module,
             entry_point=options.vertex_shader.entry_point,
-            buffers=self._build_vertex_buffers(options.vertex_buffer_descriptions, options.vertex_attributes),
+            buffers=_build_vertex_buffers(options.vertex_buffer_descriptions, options.vertex_attributes),
         )
         fragment: wgpu.FragmentState = wgpu.FragmentState(
             module=options.fragment_shader._native_module,
             entry_point=options.fragment_shader.entry_point,
-            targets=[self._build_color_target(target) for target in options.color_targets],
+            targets=[_build_color_target(target) for target in options.color_targets],
         )
-        primitive: dict[str, object] = self._build_primitive_state(options)
+        primitive: dict[str, object] = _build_primitive_state(native_device, options)
         try:
             binding_layout: GPUPipelineBindingLayout = self._binding_pool.create_layout(
                 (
@@ -519,104 +573,26 @@ class GPUDevice:
         except wgpu.GPUError as error:
             raise RuntimeError(f"GPU 셰이더 생성에 실패했습니다. {error}") from error
 
-    def _build_primitive_state(self, options: GPUGraphicsPipelineOptions) -> dict[str, object]:
-        state: GPURasterizerState = options.rasterizer_state
-        if not state.enable_depth_clip:
-            raise ValueError("wgpu 백엔드에서는 깊이 클리핑을 끌 수 없습니다.")
-
-        if state.fill_mode is GPUFillMode.LINE and "polygon-mode-line" not in self._native_device.features:
-            raise RuntimeError("현재 GPU 장치가 와이어프레임 채움 모드를 지원하지 않습니다.")
-
-        # wgpu 확장 항목인 polygon_mode는 구조체에 없고 사전으로만 전달할 수 있습니다.
-        primitive: dict[str, object] = {
-            "topology": options.primitive_topology._to_wgpu(),
-            "front_face": state.front_face._to_wgpu(),
-            "cull_mode": state.cull_mode._to_wgpu(),
-            "polygon_mode": state.fill_mode._to_wgpu(),
-        }
-        if options.strip_index_element_size is None:
-            return primitive
-
-        if options.primitive_topology not in (GPUPrimitiveTopology.TRIANGLE_STRIP, GPUPrimitiveTopology.LINE_STRIP):
-            raise ValueError("strip_index_element_size는 띠 형태의 도형에만 지정할 수 있습니다.")
-
-        primitive["strip_index_format"] = options.strip_index_element_size._to_wgpu()
-        return primitive
-
-    @staticmethod
-    def _build_vertex_buffers(
-        buffer_descriptions: Sequence[GPUVertexBufferDescription],
-        attributes: Sequence[GPUVertexAttribute],
-    ) -> list[wgpu.VertexBufferLayout]:
-        descriptions: list[GPUVertexBufferDescription] = sorted(buffer_descriptions, key=lambda desc: desc.slot)
-        # wgpu는 목록의 순서를 슬롯 번호로 사용하므로 빈 슬롯을 표현할 수 없습니다.
-        if [desc.slot for desc in descriptions] != list(range(len(descriptions))):
-            raise ValueError("정점 버퍼 슬롯 번호는 0부터 중복 없이 연속되어야 합니다.")
-
-        if any(not 0 <= attr.buffer_slot < len(descriptions) for attr in attributes):
-            raise ValueError("정점 속성이 정의되지 않은 정점 버퍼 슬롯을 참조합니다.")
-
-        return [
-            wgpu.VertexBufferLayout(
-                array_stride=desc.pitch,
-                step_mode=desc.input_rate._to_wgpu(),
-                attributes=[
-                    wgpu.VertexAttribute(
-                        format=attr.element_format._to_wgpu(),
-                        offset=attr.offset,
-                        shader_location=attr.location,
-                    )
-                    for attr in attributes
-                    if attr.buffer_slot == desc.slot
-                ],
-            )
-            for desc in descriptions
+    @classmethod
+    def _select_adapter(cls, backend_name: str | None) -> wgpu.GPUAdapter:
+        adapters: list[wgpu.GPUAdapter] = wgpu.gpu.enumerate_adapters_sync()
+        candidates: list[wgpu.GPUAdapter] = [
+            adapter for adapter in adapters if backend_name is None or adapter.info["backend_type"] == backend_name
         ]
+        if not candidates:
+            available: list[str] = sorted({adapter.info["backend_type"] for adapter in adapters})
+            raise RuntimeError(f"조건에 맞는 어댑터가 없습니다. 요청: {backend_name or '자동'}, 사용 가능: {available}")
+
+        # 우선순위가 같으면 min이 먼저 나온 항목을 고르므로 wgpu의 백엔드 열거 순서가 유지됩니다.
+        return min(candidates, key=cls._get_adapter_priority)
+
+    @classmethod
+    def _get_adapter_priority(cls, adapter: wgpu.GPUAdapter) -> int:
+        adapter_type: str = adapter.info["adapter_type"]
+        return cls._ADAPTER_PRIORITIES.get(adapter_type, cls._UNKNOWN_ADAPTER_PRIORITY)
 
     @staticmethod
-    def _build_color_target(target: GPUColorTargetDescription) -> wgpu.ColorTargetState:
-        state: GPUColorTargetBlendState = target.blend_state
-        if not state.enable_blend:
-            return wgpu.ColorTargetState(format=target.texture_format._to_wgpu())
-
-        return wgpu.ColorTargetState(
-            format=target.texture_format._to_wgpu(),
-            blend=wgpu.BlendState(
-                color=wgpu.BlendComponent(
-                    operation=state.color_blend_op._to_wgpu(),
-                    src_factor=state.src_color_blendfactor._to_wgpu(),
-                    dst_factor=state.dst_color_blendfactor._to_wgpu(),
-                ),
-                alpha=wgpu.BlendComponent(
-                    operation=state.alpha_blend_op._to_wgpu(),
-                    src_factor=state.src_alpha_blendfactor._to_wgpu(),
-                    dst_factor=state.dst_alpha_blendfactor._to_wgpu(),
-                ),
-            ),
-        )
-
-    @staticmethod
-    def _build_depth_stencil_state(
-        depth_format: GPUTextureFormat,
-        state: GPUDepthStencilState,
-        rasterizer: GPURasterizerState,
-    ) -> wgpu.DepthStencilState:
-        if state.enable_stencil_test:
-            raise ValueError("스텐실 테스트는 아직 지원하지 않습니다.")
-
-        native: wgpu.DepthStencilState = wgpu.DepthStencilState(
-            format=depth_format._to_wgpu(),
-            depth_write_enabled=False,
-            depth_compare="always",
-        )
-        # 깊이 테스트를 끄면 쓰기 설정과 관계없이 깊이 버퍼에 기록하지 않습니다.
-        if state.enable_depth_test:
-            native.depth_write_enabled = state.enable_depth_write
-            native.depth_compare = state.compare_op._to_wgpu()
-
-        if rasterizer.enable_depth_bias:
-            native.depth_bias = rasterizer.depth_bias_constant_factor
-            native.depth_bias_slope_scale = rasterizer.depth_bias_slope_factor
-            native.depth_bias_clamp = rasterizer.depth_bias_clamp
-
-        return native
+    @cache
+    def _enable_debug() -> None:
+        # 검증 플래그는 프로세스 전역 wgpu 인스턴스를 만들 때 한 번만 지정할 수 있어 재호출을 캐시로 막습니다.
+        set_instance_extras(flags=("Debug", "Validation"))

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, override
 
 from ..core import Plugin
 from ..platform import DisplayCloseEvent, DisplayCreateEvent, EventSubsystem, PlatformPlugin
-from .render_subsystem import RenderSubsystem
+from ._render import RenderSubsystem
 
 if TYPE_CHECKING:
     from ..core import ConnectionID, SystemContext

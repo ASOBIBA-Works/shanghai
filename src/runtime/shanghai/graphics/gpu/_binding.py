@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar, Final
 
 import wgpu
 
-from .gpu_shader_binding import MAX_UNIFORM_SLOTS, GPUShaderBinding, GPUShaderBindingKind, group_shader_bindings
+from ._shader_binding import MAX_UNIFORM_SLOTS, GPUShaderBinding, GPUShaderBindingKind, group_shader_bindings
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

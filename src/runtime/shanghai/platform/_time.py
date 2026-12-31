@@ -1,4 +1,4 @@
-"""프레임 시간, 시간 배율 및 고정 갱신 간격을 관리합니다."""
+"""프레임 시간, 시간 배율 및 고정 갱신 간격 관리를 제공합니다."""
 
 from __future__ import annotations
 
@@ -6,11 +6,10 @@ from math import fmod, isfinite
 from time import perf_counter
 from typing import TYPE_CHECKING, override
 
-from .engine_subsystem import EngineSubsystem
-from .system_status import SystemStatus
+from ..core import EngineSubsystem, SystemStatus
 
 if TYPE_CHECKING:
-    from .system_context import SystemContext
+    from ..core import SystemContext
 
 
 class TimeSubsystem(EngineSubsystem):
@@ -102,6 +101,7 @@ class TimeSubsystem(EngineSubsystem):
         self._frame_count = 0
         self._fixed_accumulator = 0.0
         self._fixed_steps = 0
+        context.app.set_fixed_step_consumer(self._consume_fixed_step)
         return SystemStatus.CONTINUE
 
     @override
@@ -128,11 +128,12 @@ class TimeSubsystem(EngineSubsystem):
 
     @override
     def on_shutdown(self, context: SystemContext) -> None:
-        """엔진이 해당 서브시스템을 종료할 때 호출됩니다.
+        """엔진이 해당 서브시스템을 종료할 때 앱의 고정 갱신 콜백을 해제합니다.
 
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
         """
+        context.app.set_fixed_step_consumer(None)
 
     def _consume_fixed_step(self) -> bool:
         if self._time_scale <= 0.0:

@@ -6,8 +6,9 @@ from typing import override
 
 import pytest
 
-from shanghai.core import App, AppSubsystem, Engine, SystemContext, SystemStatus, TimeSubsystem
-from shanghai.core import time_subsystem as time_subsystem_module
+from shanghai.core import App, AppSubsystem, Engine, SystemContext, SystemStatus
+from shanghai.platform import TimeSubsystem
+from shanghai.platform import _time as time_subsystem_module
 
 
 class _Clock:
@@ -137,6 +138,17 @@ def test_fixed_update_status_stops_frame(clock: _Clock, context: SystemContext) 
     clock.now += 0.05
     assert context.engine.routine(context) is SystemStatus.SUCCESS
     assert (counter.fixed, counter.updates) == (1, 1)
+
+
+def test_shutdown_releases_fixed_step_consumer(clock: _Clock, context: SystemContext) -> None:
+    """시간 서브시스템을 종료하면 앱의 고정 갱신이 프레임당 한 번으로 돌아가는지 검증합니다."""
+    _, counter = _start(context)
+    context.app.routine(context)
+    assert counter.fixed == 0
+
+    context.engine.shutdown(context)
+    context.app.routine(context)
+    assert counter.fixed == 1
 
 
 def test_invalid_settings_raise() -> None:

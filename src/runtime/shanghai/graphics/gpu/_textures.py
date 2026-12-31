@@ -1,4 +1,4 @@
-"""GPU 텍스처 리소스와 생성 옵션을 정의합니다."""
+"""GPU 텍스처, 렌더 타깃 및 샘플러를 제공합니다."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, ClassVar, override
 
 import wgpu
 
-from .gpu_resource import GPUResource
+from ._base import GPUResource
 
 if TYPE_CHECKING:
-    from .gpu_device import GPUDevice
+    from ._device import GPUDevice
 
 
 class GPUTextureFormat(Enum):
@@ -351,3 +351,182 @@ class GPUTexture(GPUResource):
                 raise RuntimeError(f"GPU 텍스처 뷰 생성에 실패했습니다. {error}") from error
 
         return self._sampled_view
+
+
+class GPUTarget:
+    """렌더 패스에 바인딩할 단일 텍스처의 뷰, 픽셀 형식 및 크기를 보관합니다.
+
+    Note:
+        해당 객체는 텍스처의 소유권을 가지지 않습니다.
+        스왑 체인에서 획득한 타깃은 해당 프레임을 화면에 표시할 때까지만 유효합니다.
+    """
+
+    def __init__(self, view: wgpu.GPUTextureView, texture_format: GPUTextureFormat, size: tuple[int, int]) -> None:
+        """텍스처 뷰, 픽셀 형식 및 크기로 타깃 뷰를 초기화합니다.
+
+        Args:
+            view: 렌더 패스에 바인딩할 wgpu 텍스처 뷰
+            texture_format: 타깃의 픽셀 형식
+            size: 타깃의 (너비, 높이) 픽셀 크기
+        """
+        self._view: wgpu.GPUTextureView = view
+        self._format: GPUTextureFormat = texture_format
+        self._size: tuple[int, int] = size
+
+    @classmethod
+    def from_texture(cls, texture: GPUTexture) -> GPUTarget:
+        """GPU 텍스처로부터 렌더 타깃 뷰를 만듭니다.
+
+        Args:
+            texture: 렌더 타깃으로 사용할 GPU 텍스처
+
+        Returns:
+            생성된 렌더 타깃 뷰
+
+        Raises:
+            RuntimeError: 전달한 텍스처가 이미 해제된 경우
+        """
+        # 렌더 타깃 뷰는 밉맵 레벨을 하나만 가질 수 있습니다.
+        view: wgpu.GPUTextureView = texture._native_texture.create_view(dimension="2d", mip_level_count=1)
+        return cls(view, texture.texture_format, texture.size)
+
+    @property
+    def width(self) -> int:
+        """타깃의 픽셀 너비를 반환합니다."""
+        return self._size[0]
+
+    @property
+    def height(self) -> int:
+        """타깃의 픽셀 높이를 반환합니다."""
+        return self._size[1]
+
+    @property
+    def size(self) -> tuple[int, int]:
+        """타깃의 (너비, 높이) 픽셀 크기를 반환합니다."""
+        return self._size
+
+    @property
+    def texture_format(self) -> GPUTextureFormat:
+        """타깃의 픽셀 형식을 반환합니다."""
+        return self._format
+
+    @property
+    def _native_view(self) -> wgpu.GPUTextureView:
+        return self._view
+
+
+class GPUFilter(Enum):
+    """텍스처 샘플링 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 텍셀을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """주변 텍셀을 선형 보간함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUFilter.NEAREST:
+                return "nearest"
+            case GPUFilter.LINEAR:
+                return "linear"
+
+
+class GPUSamplerMipmapMode(Enum):
+    """밉맵 레벨 선택 필터링 방식을 정의합니다."""
+
+    NEAREST = auto()
+    """가장 가까운 밉맵 레벨을 선택함을 의미합니다."""
+
+    LINEAR = auto()
+    """인접한 두 밉맵 레벨을 선형 보간함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUSamplerMipmapMode.NEAREST:
+                return "nearest"
+            case GPUSamplerMipmapMode.LINEAR:
+                return "linear"
+
+
+class GPUSamplerAddressMode(Enum):
+    """UV 범위를 벗어난 텍스처 좌표 처리 방식을 정의합니다."""
+
+    REPEAT = auto()
+    """텍스처를 반복함을 의미합니다."""
+
+    MIRRORED_REPEAT = auto()
+    """텍스처를 뒤집어 반복함을 의미합니다."""
+
+    CLAMP_TO_EDGE = auto()
+    """가장자리 텍셀 색상으로 고정함을 의미합니다."""
+
+    def _to_wgpu(self) -> str:
+        match self:
+            case GPUSamplerAddressMode.REPEAT:
+                return "repeat"
+            case GPUSamplerAddressMode.MIRRORED_REPEAT:
+                return "mirror-repeat"
+            case GPUSamplerAddressMode.CLAMP_TO_EDGE:
+                return "clamp-to-edge"
+
+
+@dataclass(frozen=True, slots=True)
+class GPUSamplerOptions:
+    """텍스처 샘플러 생성 옵션을 정의합니다."""
+
+    min_filter: GPUFilter = GPUFilter.LINEAR
+    """축소 필터링 방식."""
+
+    mag_filter: GPUFilter = GPUFilter.LINEAR
+    """확대 필터링 방식."""
+
+    mipmap_mode: GPUSamplerMipmapMode = GPUSamplerMipmapMode.LINEAR
+    """밉맵 보간 방식."""
+
+    address_mode_u: GPUSamplerAddressMode = GPUSamplerAddressMode.CLAMP_TO_EDGE
+    """U 좌표 범위 이탈 처리 방식."""
+
+    address_mode_v: GPUSamplerAddressMode = GPUSamplerAddressMode.CLAMP_TO_EDGE
+    """V 좌표 범위 이탈 처리 방식."""
+
+    address_mode_w: GPUSamplerAddressMode = GPUSamplerAddressMode.CLAMP_TO_EDGE
+    """W 좌표 범위 이탈 처리 방식."""
+
+
+class GPUSampler(GPUResource):
+    """셰이더 텍스처 샘플링에 사용하는 GPU 샘플러 핸들을 관리합니다."""
+
+    def __init__(self, handle: wgpu.GPUSampler) -> None:
+        """생성된 네이티브 샘플러 핸들을 감싸 초기화합니다.
+
+        Args:
+            handle: 소유할 wgpu 샘플러
+        """
+        self._handle: wgpu.GPUSampler | None = handle
+
+    @property
+    @override
+    def is_valid(self) -> bool:
+        """네이티브 GPU 샘플러 핸들이 아직 유효한지 반환합니다."""
+        return self._handle is not None
+
+    @override
+    def release(self, device: GPUDevice) -> None:
+        """네이티브 GPU 샘플러 핸들을 해제합니다.
+
+        Args:
+            device: 해당 샘플러를 생성한 GPU 장치
+
+        Note:
+            이미 해제된 상태에서 다시 호출해도 아무 작업도 수행하지 않습니다.
+        """
+        # wgpu 샘플러에는 destroy()가 없어 참조를 놓으면 네이티브 샘플러가 해제됩니다.
+        self._handle = None
+
+    @property
+    def _native_sampler(self) -> wgpu.GPUSampler:
+        if self._handle is None:
+            raise RuntimeError("GPU 샘플러가 이미 해제되었습니다.")
+
+        return self._handle

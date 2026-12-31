@@ -20,7 +20,7 @@ from shanghai.platform import (
     MouseValue,
     PlatformPlugin,
 )
-from shanghai.platform.input_states import InputValue
+from shanghai.platform._input import _InputValue
 
 from .conftest import MockGLFW, MockWindowState
 
@@ -70,15 +70,15 @@ def test_action_values_and_phases() -> None:
     for signal in (action.started, action.performed, action.canceled):
         signal.connect(received.append)
 
-    held: InputValue = InputValue(frozenset({KeyCode.W, KeyCode.D, KeyCode.RIGHT}))
-    action._evaluate(held, InputValue())
+    held: _InputValue = _InputValue(frozenset({KeyCode.W, KeyCode.D, KeyCode.RIGHT}))
+    action._evaluate(held, _InputValue())
     assert action.value == (1.0, 1.0)
     assert (action.is_active, action.was_pressed, action.was_released) == (True, True, False)
 
     action._evaluate(held, held)
     assert (action.is_active, action.was_pressed, action.was_released) == (True, False, False)
 
-    opposed: InputValue = InputValue(held.pressed | {KeyCode.A, KeyCode.LEFT, KeyCode.S})
+    opposed: _InputValue = _InputValue(held.pressed | {KeyCode.A, KeyCode.LEFT, KeyCode.S})
     action._evaluate(opposed, held)
     assert (action.is_active, action.was_pressed, action.was_released) == (False, False, True)
     assert received == [

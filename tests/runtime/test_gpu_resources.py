@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from shanghai.graphics import (
+from shanghai.graphics.gpu import (
     GPUBuffer,
     GPUBufferOptions,
     GPUBufferUsage,
@@ -20,16 +20,15 @@ from shanghai.graphics import (
     GPUTextureUsage,
     GPUTransferBufferOptions,
     GPUTransferBufferUsage,
-    RenderSubsystem,
 )
-from shanghai.graphics import gpu_device as gpu_device_module
+from shanghai.graphics.gpu import _device as gpu_device_module
 
 from .gpu_helpers import GPUTester
 
 
 def test_device_properties_and_idempotent_release(gpu_backend: str) -> None:
     """장치 정보 조회, 중복 해제와 해제 이후 사용 거부를 검증합니다."""
-    device: GPUDevice = RenderSubsystem()._create_device(GPUDeviceOptions(driver_name=gpu_backend))
+    device: GPUDevice = GPUDevice.create(GPUDeviceOptions(driver_name=gpu_backend))
     assert device.is_valid
     assert device.driver_name == gpu_backend
     assert device.adapter_name
@@ -48,7 +47,7 @@ def test_device_properties_and_idempotent_release(gpu_backend: str) -> None:
 def test_unknown_backend_is_rejected() -> None:
     """사용할 수 없는 백엔드를 지정하면 원인을 알리는지 검증합니다."""
     with pytest.raises(RuntimeError, match="조건에 맞는 어댑터가 없습니다"):
-        RenderSubsystem()._create_device(GPUDeviceOptions(driver_name="missing"))
+        GPUDevice.create(GPUDeviceOptions(driver_name="missing"))
 
 
 @pytest.mark.parametrize(

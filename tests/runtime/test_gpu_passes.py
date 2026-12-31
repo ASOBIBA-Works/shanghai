@@ -6,7 +6,7 @@ import struct
 
 import pytest
 
-from shanghai.graphics import (
+from shanghai.graphics.gpu import (
     GPUBuffer,
     GPUBufferUsage,
     GPUColorTargetOptions,

@@ -6,7 +6,7 @@ import struct
 
 import pytest
 
-from shanghai.graphics import (
+from shanghai.graphics.gpu import (
     GPUBuffer,
     GPUBufferUsage,
     GPUColorTargetOptions,
@@ -27,7 +27,7 @@ from shanghai.graphics import (
     GPUTextureType,
     GPUTextureUsage,
 )
-from shanghai.graphics.gpu_shader_binding import (
+from shanghai.graphics.gpu._shader_binding import (
     COMPUTE_BINDING_RULES,
     FRAGMENT_BINDING_RULES,
     GPUShaderBinding,

@@ -1,4 +1,4 @@
-"""플랫폼 창에 렌더링 결과를 표시하는 GPU 스왑 체인과 깊이 버퍼를 관리합니다."""
+"""창에 연결하는 GPU 스왑 체인을 제공합니다."""
 
 from __future__ import annotations
 
@@ -6,13 +6,12 @@ from typing import TYPE_CHECKING, override
 
 import wgpu
 
-from .gpu_resource import GPUResource
-from .gpu_target import GPUTarget
-from .gpu_texture import GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureUsage
+from ._base import GPUResource
+from ._textures import GPUTarget, GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureUsage
 
 if TYPE_CHECKING:
-    from ..platform import Display
-    from .gpu_device import GPUDevice
+    from ...platform import Display
+    from ._device import GPUDevice
 
 
 class GPUSwapChain(GPUResource):

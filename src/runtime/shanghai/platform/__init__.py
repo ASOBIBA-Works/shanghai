@@ -1,7 +1,7 @@
 """런타임의 플랫폼 기능에 필요한 공개 심볼을 모읍니다."""
 
-from .display import Display, DisplayOptions, DisplayShowMode
-from .display_events import (
+from ._display import Display, DisplayOptions, DisplayShowMode, DisplaySubsystem
+from ._events import (
     DisplayCloseEvent,
     DisplayCreateEvent,
     DisplayDestroyEvent,
@@ -9,15 +9,23 @@ from .display_events import (
     DisplayFocusEvent,
     DisplayMoveEvent,
     DisplayResizeEvent,
+    Event,
+    EventSubsystem,
+    InputEvent,
+    InputScrollEvent,
 )
-from .display_subsystem import DisplaySubsystem
-from .event import Event
-from .event_subsystem import EventSubsystem
-from .input_action import InputAction, InputActionContext, InputPhase
-from .input_events import InputEvent, InputScrollEvent
-from .input_states import ButtonCode, InputControl, KeyCode, MouseValue
-from .input_subsystem import InputSubsystem
-from .platform_plugin import PlatformPlugin
+from ._input import (
+    ButtonCode,
+    InputAction,
+    InputActionContext,
+    InputControl,
+    InputPhase,
+    InputSubsystem,
+    KeyCode,
+    MouseValue,
+)
+from ._plugin import PlatformPlugin
+from ._time import TimeSubsystem
 
 __all__ = [
     "ButtonCode",
@@ -44,4 +52,5 @@ __all__ = [
     "KeyCode",
     "MouseValue",
     "PlatformPlugin",
+    "TimeSubsystem",
 ]

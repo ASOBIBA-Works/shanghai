@@ -1,26 +1,104 @@
-"""플랫폼 이벤트 폴링, 지연 큐잉 및 타입별 리스너 전달 기능을 제공합니다."""
+"""플랫폼 이벤트 형식과 지연 큐잉 및 타입별 리스너 전달 기능을 제공합니다."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast, override
 
 import glfw
 
 from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
-from .display_events import (
-    DisplayCloseEvent,
-    DisplayCreateEvent,
-    DisplayDestroyEvent,
-    DisplayFocusEvent,
-    DisplayMoveEvent,
-    DisplayResizeEvent,
-)
-from .event import Event
-from .input_events import InputScrollEvent
 
 if TYPE_CHECKING:
     from ..core import SystemContext
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayCreateEvent:
+    """창이 생성되었을 때 전달하는 이벤트 정보를 정의합니다."""
+
+    display_id: int
+    """생성된 창 식별자."""
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayCloseEvent:
+    """창 닫기가 요청되었을 때 전달하는 이벤트 정보를 정의합니다."""
+
+    display_id: int
+    """닫기가 요청된 창 식별자."""
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayDestroyEvent:
+    """창이 파괴되었을 때 전달하는 이벤트 정보를 정의합니다."""
+
+    display_id: int
+    """파괴된 창 식별자."""
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayFocusEvent:
+    """창의 입력 포커스 상태 변경 이벤트 정보를 정의합니다."""
+
+    display_id: int
+    """포커스 상태가 변경된 창 식별자."""
+
+    is_focused: bool
+    """변경 후 입력 포커스 상태."""
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayMoveEvent:
+    """창 위치 이동 이벤트 정보를 정의합니다."""
+
+    display_id: int
+    """위치가 변경된 창 식별자."""
+
+    position: tuple[int, int]
+    """이동 후 화면 좌표."""
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayResizeEvent:
+    """창의 클라이언트 영역 크기 변경 이벤트 정보를 정의합니다."""
+
+    display_id: int
+    """크기가 변경된 창 식별자."""
+
+    client_size: tuple[int, int]
+    """변경 후 클라이언트 영역 크기."""
+
+
+type DisplayEvent = (
+    DisplayCreateEvent
+    | DisplayCloseEvent
+    | DisplayDestroyEvent
+    | DisplayFocusEvent
+    | DisplayMoveEvent
+    | DisplayResizeEvent
+)
+
+
+@dataclass(frozen=True, slots=True)
+class InputScrollEvent:
+    """마우스 휠 스크롤 이벤트 정보를 정의합니다."""
+
+    display_id: int
+    """스크롤을 받은 창 식별자."""
+
+    offset: tuple[float, float]
+    """가로와 세로 스크롤 변화량."""
+
+
+type InputEvent = InputScrollEvent
+"""입력과 관련된 이벤트 타입."""
+
+
+type Event = DisplayEvent | InputEvent
+"""플랫폼 이벤트 서브시스템이 전달하는 공용 이벤트 타입."""
+
 
 _SUPPORTED_EVENT_TYPES: Final[tuple[type[Event], ...]] = (
     DisplayCreateEvent,

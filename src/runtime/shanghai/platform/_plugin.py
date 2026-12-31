@@ -1,17 +1,13 @@
-"""
-플랫폼 서브시스템을 설치하고 이벤트를 연결하는 플러그인을 제공합니다.
-"""
+"""플랫폼 서브시스템을 설치하고 이벤트를 연결하는 플러그인을 제공합니다."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, override
 
 from ..core import Plugin
-from .display_events import DisplayCloseEvent, DisplayCreateEvent, DisplayFocusEvent
-from .display_subsystem import DisplaySubsystem
-from .event_subsystem import EventSubsystem
-from .input_events import InputScrollEvent
-from .input_subsystem import InputSubsystem
+from ._display import DisplaySubsystem
+from ._events import DisplayCloseEvent, DisplayCreateEvent, DisplayFocusEvent, EventSubsystem, InputScrollEvent
+from ._input import InputSubsystem
 
 if TYPE_CHECKING:
     from ..core import SystemContext

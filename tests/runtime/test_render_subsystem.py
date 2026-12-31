@@ -10,7 +10,8 @@ import pytest
 import wgpu
 
 from shanghai.core import App, ConnectionID, Engine, SystemContext, SystemStatus
-from shanghai.graphics import (
+from shanghai.graphics import GraphicsPlugin, RenderSubsystem
+from shanghai.graphics.gpu import (
     GPUColorTargetDescription,
     GPUCommandBuffer,
     GPUDevice,
@@ -26,8 +27,6 @@ from shanghai.graphics import (
     GPUVertexAttribute,
     GPUVertexBufferDescription,
     GPUVertexElementFormat,
-    GraphicsPlugin,
-    RenderSubsystem,
 )
 from shanghai.platform import Display, DisplayOptions, DisplaySubsystem, EventSubsystem
 
@@ -162,12 +161,12 @@ def fixture(
 ) -> RenderFixture:
     """지정한 백엔드에서 동작하는 엔진과 서브시스템 묶음을 제공합니다."""
     commands: list[str] = []
-    create_device = RenderSubsystem._create_device
+    create_device = GPUDevice.create
     submit = GPUCommandBuffer.submit
     cancel = GPUCommandBuffer.cancel
 
-    def create_backend_device(subsystem: RenderSubsystem, options: GPUDeviceOptions) -> GPUDevice:
-        return create_device(subsystem, replace(options, driver_name=gpu_backend))
+    def create_backend_device(cls: type[GPUDevice], options: GPUDeviceOptions) -> GPUDevice:
+        return create_device(replace(options, driver_name=gpu_backend))
 
     def track_submit(command: GPUCommandBuffer) -> None:
         commands.append("submit")
@@ -177,7 +176,7 @@ def fixture(
         commands.append("cancel")
         cancel(command)
 
-    monkeypatch.setattr(RenderSubsystem, "_create_device", create_backend_device)
+    monkeypatch.setattr(GPUDevice, "create", classmethod(create_backend_device))
     monkeypatch.setattr(GPUCommandBuffer, "submit", track_submit)
     monkeypatch.setattr(GPUCommandBuffer, "cancel", track_cancel)
 

@@ -3,8 +3,6 @@
 import argparse
 from importlib.metadata import version
 
-from shanghai import do_something
-
 
 def main(argv: list[str] | None = None) -> None:
     """에디터 진입점을 실행하거나 버전 정보를 출력합니다.
@@ -18,6 +16,3 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.version:
         print(f"shanghai {version('shanghai')}")
-        return
-
-    print(do_something())

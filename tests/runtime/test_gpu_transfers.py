@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from shanghai.graphics import (
+from shanghai.graphics.gpu import (
     GPUBuffer,
     GPUBufferLocation,
     GPUBufferUsage,
