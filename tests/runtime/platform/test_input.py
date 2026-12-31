@@ -22,7 +22,7 @@ from shanghai.platform import (
 )
 from shanghai.platform._input import _InputValue
 
-from .conftest import MockGLFW, MockWindowState
+from ..conftest import MockGLFW, MockWindowState
 
 
 @dataclass(slots=True)

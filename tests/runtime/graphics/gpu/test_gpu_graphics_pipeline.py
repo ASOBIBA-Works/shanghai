@@ -31,7 +31,7 @@ from shanghai.graphics.gpu import (
     GPUVertexInputRate,
 )
 
-from .gpu_helpers import BLUE, CLEAR, GREEN, RED, GPUTester, Pixel, RenderCommands, RenderedImage
+from ...gpu_helpers import BLUE, CLEAR, GREEN, RED, GPUTester, Pixel, RenderCommands, RenderedImage
 
 SHADER_WGSL: str = """
 struct Out { @builtin(position) position: vec4f, @location(0) color: vec4f }

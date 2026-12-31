@@ -8,7 +8,7 @@ import pytest
 
 from shanghai.platform import Display
 
-from .conftest import MockGLFW
+from ..conftest import MockGLFW
 
 
 def _make_display(mock_glfw: MockGLFW, **kwargs: Any) -> Display:

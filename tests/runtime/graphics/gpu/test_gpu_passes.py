@@ -25,7 +25,7 @@ from shanghai.graphics.gpu import (
     GPUViewport,
 )
 
-from .gpu_helpers import CLEAR, RED, GPUTester, RenderedImage
+from ...gpu_helpers import CLEAR, RED, GPUTester, RenderedImage
 
 SCALE_WGSL: str = """
 struct Params { scale: u32, bias: u32 }

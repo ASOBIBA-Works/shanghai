@@ -23,7 +23,7 @@ from shanghai.graphics.gpu import (
 )
 from shanghai.graphics.gpu import _device as gpu_device_module
 
-from .gpu_helpers import GPUTester
+from ...gpu_helpers import GPUTester
 
 
 def test_device_properties_and_idempotent_release(gpu_backend: str) -> None:

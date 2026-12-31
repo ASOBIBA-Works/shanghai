@@ -9,7 +9,7 @@ import pytest
 from shanghai.core import App, Engine, SystemContext, SystemStatus
 from shanghai.platform import Display, DisplayOptions, DisplayShowMode, DisplaySubsystem
 
-from .conftest import MockGLFW
+from ..conftest import MockGLFW
 
 
 @pytest.fixture

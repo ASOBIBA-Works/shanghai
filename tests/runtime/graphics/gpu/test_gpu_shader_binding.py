@@ -35,7 +35,7 @@ from shanghai.graphics.gpu._shader_binding import (
     parse_shader_bindings,
 )
 
-from .gpu_helpers import BLUE, GREEN, RED, TARGET_SIZE, GPUTester, Pixel, RenderCommands, RenderedImage
+from ...gpu_helpers import BLUE, GREEN, RED, TARGET_SIZE, GPUTester, Pixel, RenderCommands, RenderedImage
 
 RECT_VERTEX_WGSL: str = """
 struct Item { rect: vec4f }

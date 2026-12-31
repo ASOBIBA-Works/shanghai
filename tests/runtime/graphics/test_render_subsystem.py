@@ -30,7 +30,7 @@ from shanghai.graphics.gpu import (
 )
 from shanghai.platform import Display, DisplayOptions, DisplaySubsystem, EventSubsystem
 
-from .conftest import MockGLFW
+from ..conftest import MockGLFW
 
 TRIANGLE_WGSL: str = """
 @vertex fn vs(@location(0) position: vec2f) -> @builtin(position) vec4f { return vec4f(position, 0.5, 1.0); }

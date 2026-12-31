@@ -22,7 +22,7 @@ from shanghai.platform import (
     InputScrollEvent,
 )
 
-from .conftest import MockGLFW
+from ..conftest import MockGLFW
 
 
 class _UnsupportedEvent:

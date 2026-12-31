@@ -22,7 +22,7 @@ from shanghai.graphics.gpu import (
     GPUTransferBufferLocation,
 )
 
-from .gpu_helpers import GPUTester
+from ...gpu_helpers import GPUTester
 
 
 def _copy(gpu: GPUTester, record: Callable[[GPUCopyPass], object]) -> None:
