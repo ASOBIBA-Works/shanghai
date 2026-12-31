@@ -6,6 +6,7 @@ from .app import App
 from .app_subsystem import AppSubsystem
 from .engine import Engine
 from .engine_subsystem import EngineSubsystem
+from .plugin import Plugin
 from .signal import ConnectionID, Signal
 from .subsystem import Subsystem
 from .system import System
@@ -19,6 +20,7 @@ __all__ = [
     "ConnectionID",
     "Engine",
     "EngineSubsystem",
+    "Plugin",
     "Signal",
     "Subsystem",
     "System",
