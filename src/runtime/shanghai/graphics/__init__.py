@@ -50,6 +50,7 @@ from .gpu_swap_chain import GPUSwapChain
 from .gpu_target import GPUTarget
 from .gpu_texture import GPUTexture, GPUTextureFormat, GPUTextureOptions, GPUTextureType, GPUTextureUsage
 from .gpu_transfer_buffer import GPUTransferBuffer, GPUTransferBufferOptions, GPUTransferBufferUsage
+from .graphics_plugin import GraphicsPlugin
 from .render_subsystem import RenderSubsystem
 
 __all__ = [
@@ -115,5 +116,6 @@ __all__ = [
     "GPUVertexElementFormat",
     "GPUVertexInputRate",
     "GPUViewport",
+    "GraphicsPlugin",
     "RenderSubsystem",
 ]
