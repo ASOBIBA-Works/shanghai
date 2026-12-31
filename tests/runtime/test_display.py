@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from anaheim.platform import Display
+from shanghai.platform import Display
 
 from .conftest import MockGLFW
 

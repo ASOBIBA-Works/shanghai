@@ -6,7 +6,7 @@ import struct
 
 import pytest
 
-from anaheim.graphics import (
+from shanghai.graphics import (
     GPUBlendFactor,
     GPUBuffer,
     GPUColorTargetBlendState,

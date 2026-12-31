@@ -11,11 +11,11 @@ import glfw
 import pytest
 import wgpu
 
-from anaheim.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
-from anaheim.platform import display as display_module
-from anaheim.platform import display_subsystem as display_subsystem_module
-from anaheim.platform import event_subsystem as event_subsystem_module
-from anaheim.platform import input_subsystem as input_subsystem_module
+from shanghai.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
+from shanghai.platform import display as display_module
+from shanghai.platform import display_subsystem as display_subsystem_module
+from shanghai.platform import event_subsystem as event_subsystem_module
+from shanghai.platform import input_subsystem as input_subsystem_module
 
 from .gpu_helpers import GPUTester
 
@@ -27,7 +27,7 @@ _GPU_BACKENDS: dict[str, tuple[str, ...]] = {"win32": ("Vulkan", "D3D12"), "darw
 class MockWindowState:
     """모의 GLFW 창 하나의 내부 상태를 보관합니다."""
 
-    title: str | None = "anaheim"
+    title: str | None = "shanghai"
     """현재 창 제목."""
 
     position: tuple[int, int] = (10, 20)
@@ -94,7 +94,7 @@ class MockGLFW:
     def add_window(
         self,
         *,
-        title: str | None = "anaheim",
+        title: str | None = "shanghai",
         position: tuple[int, int] = (10, 20),
         size: tuple[int, int] = (1280, 720),
         frame: tuple[int, int, int, int] = (8, 30, 8, 8),

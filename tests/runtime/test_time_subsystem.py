@@ -6,8 +6,8 @@ from typing import override
 
 import pytest
 
-from anaheim.core import App, AppSubsystem, Engine, SystemContext, SystemStatus, TimeSubsystem
-from anaheim.core import time_subsystem as time_subsystem_module
+from shanghai.core import App, AppSubsystem, Engine, SystemContext, SystemStatus, TimeSubsystem
+from shanghai.core import time_subsystem as time_subsystem_module
 
 
 class _Clock:

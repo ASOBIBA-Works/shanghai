@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import pytest
 
-from anaheim.platform import (
+from shanghai.platform import (
     DisplayCloseEvent,
     DisplayCreateEvent,
     DisplayDestroyEvent,
@@ -25,7 +25,7 @@ def test_display_show_mode_members() -> None:
 def test_display_options_defaults_and_immutability() -> None:
     """DisplayOptions 기본값과 불변성을 검증합니다."""
     options: DisplayOptions = DisplayOptions()
-    assert options.caption == "anaheim"
+    assert options.caption == "shanghai"
     assert options.width == 1280
     assert options.height == 720
     assert options.resizable is True

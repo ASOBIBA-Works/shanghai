@@ -7,8 +7,8 @@ from dataclasses import dataclass
 import glfw
 import pytest
 
-from anaheim.core import App, Engine, SystemContext, SystemStatus
-from anaheim.platform import (
+from shanghai.core import App, Engine, SystemContext, SystemStatus
+from shanghai.platform import (
     ButtonCode,
     Display,
     DisplaySubsystem,
@@ -20,7 +20,7 @@ from anaheim.platform import (
     KeyCode,
     MouseValue,
 )
-from anaheim.platform.input_states import InputValue
+from shanghai.platform.input_states import InputValue
 
 from .conftest import MockGLFW, MockWindowState
 

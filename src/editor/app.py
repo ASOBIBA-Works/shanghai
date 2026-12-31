@@ -3,7 +3,7 @@
 import argparse
 from importlib.metadata import version
 
-from anaheim import do_something
+from shanghai import do_something
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.version:
-        print(f"anaheim {version('anaheim')}")
+        print(f"shanghai {version('shanghai')}")
         return
 
     print(do_something())

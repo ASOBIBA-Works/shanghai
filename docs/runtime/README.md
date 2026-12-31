@@ -1,11 +1,11 @@
 # runtime
 
-**runtime**은 `anaheim`의 게임 런타임 라이브러리 패키지입니다 (`src/runtime/anaheim/`).
+**runtime**은 `shanghai`의 게임 런타임 라이브러리 패키지입니다 (`src/runtime/shanghai/`).
 
 ## 구조
 
 ```text
-src/runtime/anaheim/
+src/runtime/shanghai/
 ├── __init__.py   # 공개 심볼 재노출 (__all__)
 ├── py.typed      # PEP 561 타입 정보 제공 마커 파일
 └── runtime.py    # 기본 런타임 함수 구현
@@ -24,9 +24,9 @@ uv sync
 ### 사용 예시
 
 ```python
-import anaheim
+import shanghai
 
-print(anaheim.do_something())
+print(shanghai.do_something())
 ```
 
 ## 공개 API
@@ -46,5 +46,5 @@ print(anaheim.do_something())
 
 ## 모듈 경계
 
-- `runtime`(`anaheim`)은 `editor` 패키지나 에디터 전용 UI 의존성을 임포트하지 않습니다.
+- `runtime`(`shanghai`)은 `editor` 패키지나 에디터 전용 UI 의존성을 임포트하지 않습니다.
 - 자세한 코딩 및 패키지 규칙은 [AGENTS.md](../../AGENTS.md)를 참고하세요.

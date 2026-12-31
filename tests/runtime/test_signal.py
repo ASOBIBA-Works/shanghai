@@ -1,13 +1,13 @@
 """코어 시그널의 연결, 해제, 발송 및 재진입 안전성을 검증합니다."""
 
-import anaheim
-from anaheim.core import ConnectionID, Signal
+import shanghai
+from shanghai.core import ConnectionID, Signal
 
 
 def test_reexports_match_core_symbols() -> None:
     """루트 패키지에서 재노출된 심볼이 core 모듈과 동일한지 검증합니다."""
-    assert anaheim.Signal is Signal
-    assert anaheim.ConnectionID is ConnectionID
+    assert shanghai.Signal is Signal
+    assert shanghai.ConnectionID is ConnectionID
 
 
 def test_connect_issues_monotonic_ids() -> None:
@@ -33,8 +33,8 @@ def test_emit_with_no_args_and_multiple_args() -> None:
     multi_arg_signal: Signal[int, str, bool] = Signal()
     received: list[tuple[int, str, bool]] = []
     multi_arg_signal.connect(lambda count, name, active: received.append((count, name, active)))
-    multi_arg_signal.emit(42, "anaheim", True)
-    assert received == [(42, "anaheim", True)]
+    multi_arg_signal.emit(42, "shanghai", True)
+    assert received == [(42, "shanghai", True)]
 
 
 def test_disconnect_ignores_unknown_and_disconnected_ids() -> None:

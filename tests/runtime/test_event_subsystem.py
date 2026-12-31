@@ -6,8 +6,8 @@ from typing import Any, cast
 
 import pytest
 
-from anaheim.core import App, ConnectionID, Engine, SystemContext, SystemStatus
-from anaheim.platform import (
+from shanghai.core import App, ConnectionID, Engine, SystemContext, SystemStatus
+from shanghai.platform import (
     Display,
     DisplayCloseEvent,
     DisplayCreateEvent,

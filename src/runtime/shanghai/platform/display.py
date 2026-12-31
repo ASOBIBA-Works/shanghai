@@ -38,7 +38,7 @@ class DisplayShowMode(Enum):
 class DisplayOptions:
     """창 생성 옵션을 정의합니다."""
 
-    caption: str = "anaheim"
+    caption: str = "shanghai"
     """창 제목."""
 
     width: int = 1280
