@@ -1,6 +1,6 @@
 # editor
 
-**editor**는 `anaheim`의 게임 에디터 애플리케이션 패키지입니다 (`src/editor/`).
+**editor**는 `shanghai`의 게임 에디터 애플리케이션 패키지입니다 (`src/editor/`).
 
 ## 구조
 
@@ -33,11 +33,11 @@ uv run --extra editor python -m editor
 
 ### `main() -> None`
 
-`anaheim.do_something()`에서 전달받은 문자열을 콘솔에 출력합니다.
+`shanghai.do_something()`에서 전달받은 문자열을 콘솔에 출력합니다.
 
 ## 의존성
 
-**editor**는 내부 `anaheim` 런타임 패키지에 의존하며, 다음과 같은 외부 라이브러리를 사용합니다.
+**editor**는 내부 `shanghai` 런타임 패키지에 의존하며, 다음과 같은 외부 라이브러리를 사용합니다.
 
 | 라이브러리 | 사용 목적 |
 | :--- | :--- |
@@ -45,5 +45,5 @@ uv run --extra editor python -m editor
 
 ## 모듈 경계
 
-- `editor`는 `anaheim` 런타임 패키지에 단방향으로 의존합니다.
+- `editor`는 `shanghai` 런타임 패키지에 단방향으로 의존합니다.
 - 자세한 코딩 및 패키지 규칙은 [AGENTS.md](../../AGENTS.md)를 참고하세요.

@@ -1,4 +1,4 @@
-# anaheim 개발 지침
+# shanghai 개발 지침
 
 > **핵심 원칙**
 > - **변경 범위 제한**: 명시적으로 요청받은 대상과 범위만 수정한다. (1절)
@@ -31,7 +31,7 @@
 
 ### 언어 표준과 대상 환경
 
-- `anaheim`의 최소 지원 기준은 Python `>=3.12`이며, `requires-python`에 상한선(`<3.13` 등)을 걸지 않는다.
+- `shanghai`의 최소 지원 기준은 Python `>=3.12`이며, `requires-python`에 상한선(`<3.13` 등)을 걸지 않는다.
 - 대상 환경은 Windows, Linux, macOS의 64비트(x64, ARM64)이며, CPython을 기준으로 한다.
 - 명시적 승인 없이 신규 외부 의존성을 추가하지 않는다. 의존성 설치가 필요한 경우 `pyproject.toml`에 정확한 버전(`==`)을 고정하지 않고 최소 하한선(`>=`) 중심으로 등록하며, 정확한 버전 고정은 `uv.lock`으로 관리한다.
 - 서식·정적 분석·타입 검사·파일 기본 설정은 저장소 루트의 `pyproject.toml`(`ruff`, `pyright`)과 `.editorconfig`를 함께 따른다.
@@ -108,12 +108,12 @@
 
 - 파일, 창, GPU 리소스처럼 반환·해제가 필요한 자원은 컨텍스트 매니저(`__enter__`/`__exit__`, `contextlib`) 또는 명시적 `close()`/`dispose()` 메서드로 소유 객체의 수명에 묶어 관리한다.
 - 저수준 바인딩(`ctypes` 포인터, C 라이브러리 핸들 등)은 얇은 래퍼 계층 안에 가두고, 상위 런타임 코드에는 안전한 Python 타입과 계약만 노출한다.
-- 외부 라이브러리(종속성) 중 타입 정보가 없거나 부족한 경우, 또는 저수준 바인딩인 경우에는 `_dependencies/`(`src/runtime/anaheim/_dependencies/` 참고)처럼 내부 경계 모듈에 격리하고, 필요한 객체·구조체·함수의 최소 계약을 `typing.Protocol`(필요 시 `.pyi` 스텁 병행)로 래핑해 사용하는 것을 첫 번째로 권장한다. 자체 정적 타입이 충분하거나 구조적으로 부적합해 직접 임포트 등 대안을 사용할 때는 사유를 밝힌다.
+- 외부 라이브러리(종속성) 중 타입 정보가 없거나 부족한 경우, 또는 저수준 바인딩인 경우에는 `_dependencies/`(`src/runtime/shanghai/_dependencies/` 참고)처럼 내부 경계 모듈에 격리하고, 필요한 객체·구조체·함수의 최소 계약을 `typing.Protocol`(필요 시 `.pyi` 스텁 병행)로 래핑해 사용하는 것을 첫 번째로 권장한다. 자체 정적 타입이 충분하거나 구조적으로 부적합해 직접 임포트 등 대안을 사용할 때는 사유를 밝힌다.
 - 모듈·패키지 간 단방향 의존성을 유지한다. 런타임 패키지(`src/runtime`)는 에디터 패키지(`src/editor`)나 에디터 전용 UI 의존성을 임포트하지 않는다.
 
 ### 임포트 정리
 
-- 임포트 순서는 Python 표준 라이브러리 → 외부 라이브러리 → 프로젝트 내부(`anaheim`, `editor`) 순서로 작성하고, 각 그룹을 빈 줄로 구분한다.
+- 임포트 순서는 Python 표준 라이브러리 → 외부 라이브러리 → 프로젝트 내부(`shanghai`, `editor`) 순서로 작성하고, 각 그룹을 빈 줄로 구분한다.
 - 각 그룹 내부에서는 `ruff`의 isort(`I`) 기준에 따라 알파벳 사전순으로 정렬한다.
 - 와일드카드 임포트(`from module import *`)는 사용하지 않는다.
 - 타입 힌트 전용 임포트나 순환 임포트 방지가 필요한 모듈은 `if TYPE_CHECKING:` 블록에 둔다.
@@ -299,10 +299,10 @@ merge: Python 코딩 컨벤션 및 도구 설정 develop 병합 (#1)
 코어 모듈의 시스템·서브시스템 계층 및 기본 타입 구현
 
 ## 추가 사항
-- `src/runtime/anaheim/core/system.py`, `subsystem.py` 기반 계층 추가
+- `src/runtime/shanghai/core/system.py`, `subsystem.py` 기반 계층 추가
 
 ## 변경 사항
-- `src/runtime/anaheim/__init__.py`에 코어 공개 심볼 연결
+- `src/runtime/shanghai/__init__.py`에 코어 공개 심볼 연결
 ```
 
 ### 이력 재작성과 삭제

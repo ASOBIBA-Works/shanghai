@@ -1,22 +1,22 @@
-# anaheim
+# shanghai
 
-> **anaheim - 2D 및 3D 게임을 위한 오픈 소스 및 크로스 플랫폼 Python 게임 프레임워크**
+> **shanghai - 2D 및 3D 게임을 위한 오픈 소스 및 크로스 플랫폼 Python 게임 프레임워크**
 
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![uv](https://img.shields.io/badge/uv-package%20manager-DE5FE9?logo=uv&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
 
-[![Check Format](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-format.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-format.yml)
-[![Check Lint](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-lint.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-lint.yml)
-[![Check Types](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-types.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-types.yml)
-[![Check Build](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-build.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/anaheim/actions/workflows/check-build.yml)
+[![Check Format](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-format.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-format.yml)
+[![Check Lint](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-lint.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-lint.yml)
+[![Check Types](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-types.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-types.yml)
+[![Check Build](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-build.yml/badge.svg?branch=develop)](https://github.com/ASOBIBA-Works/shanghai/actions/workflows/check-build.yml)
 
 ---
 
 ## 개요
 
-**anaheim**은 2D 및 3D 게임 개발을 위해 설계된 오픈 소스 크로스 플랫폼 Python 게임 프레임워크 및 에디터 프로젝트입니다.
+**shanghai**는 2D 및 3D 게임 개발을 위해 설계된 오픈 소스 크로스 플랫폼 Python 게임 프레임워크 및 에디터 프로젝트입니다.
 
 ### 진행 상황
 
@@ -28,13 +28,13 @@
 ### 프로젝트 구조
 
 ```text
-anaheim/
+shanghai/
 ├── pyproject.toml        # 패키지 및 도구 설정 (ruff, pyright)
 ├── uv.lock               # 의존성 잠금 파일
 ├── docs/                 # 패키지별 문서 (runtime/, editor/)
 └── src/
     ├── runtime/
-    │   └── anaheim/      # 런타임 라이브러리 (import anaheim)
+    │   └── shanghai/     # 런타임 라이브러리 (import shanghai)
     └── editor/           # 에디터 패키지 (import editor)
 ```
 
@@ -76,4 +76,4 @@ uv build
 
 ## 라이선스
 
-**anaheim**은 MIT 라이선스를 준수합니다 - 자세한 내용은 [LICENSE](LICENSE) 파일을 참고하세요.
+**shanghai**는 MIT 라이선스를 준수합니다 - 자세한 내용은 [LICENSE](LICENSE) 파일을 참고하세요.
