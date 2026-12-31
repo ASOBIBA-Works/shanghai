@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING, override
 
 import glfw
 
-from ..core import AppSubsystem, ConnectionID, SystemStatus
+from ..core import AppSubsystem, SystemStatus
 from .display import Display, _glfw_operation
 from .display_events import DisplayCloseEvent, DisplayCreateEvent, DisplayFocusEvent
 from .display_subsystem import DisplaySubsystem
-from .event import Event
-from .event_subsystem import EventSubsystem
 from .input_action import InputAction
 from .input_events import InputScrollEvent
 from .input_states import ButtonCode, InputControl, InputValue, KeyCode
@@ -31,7 +28,6 @@ class InputSubsystem(AppSubsystem):
         super().__init__(0)
         self._display_subsystem: DisplaySubsystem | None = None
         self._active_display_id: int | None = None
-        self._connections: list[tuple[type[Event], ConnectionID]] = []
 
         self._actions: dict[str, InputAction] = {}
         self._is_input_enabled: bool = True
@@ -85,15 +81,13 @@ class InputSubsystem(AppSubsystem):
             계속 진행 상태
 
         Raises:
-            RuntimeError: 엔진에 DisplaySubsystem 또는 EventSubsystem이 없는 경우
+            RuntimeError: 엔진에 DisplaySubsystem이 없는 경우
         """
         display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
-        event_subsystem: EventSubsystem | None = context.engine.get_subsystem(EventSubsystem)
-        if display_subsystem is None or event_subsystem is None:
-            raise RuntimeError("입력을 받으려면 엔진에 DisplaySubsystem과 EventSubsystem을 추가해야 합니다.")
+        if display_subsystem is None:
+            raise RuntimeError("입력을 받으려면 엔진에 DisplaySubsystem을 추가해야 합니다.")
 
         self._display_subsystem = display_subsystem
-        self._connect_events(event_subsystem)
         return SystemStatus.CONTINUE
 
     @override
@@ -132,12 +126,11 @@ class InputSubsystem(AppSubsystem):
 
     @override
     def on_shutdown(self, context: SystemContext) -> None:
-        """앱이 해당 서브시스템을 종료할 때 이벤트 구독, 커서 및 입력 상태를 정리합니다.
+        """앱이 해당 서브시스템을 종료할 때 커서 및 입력 상태를 정리합니다.
 
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
         """
-        self._disconnect_events(context.engine.get_subsystem(EventSubsystem))
         try:
             self.is_cursor_locked = False
             self._reset_input()
@@ -230,24 +223,6 @@ class InputSubsystem(AppSubsystem):
 
         x, y = self._pending_wheel_delta
         self._pending_wheel_delta = (x + event.offset[0], y + event.offset[1])
-
-    def _connect_events(self, event_subsystem: EventSubsystem) -> None:
-        self._add_listener(event_subsystem, DisplayCreateEvent, self.on_display_create)
-        self._add_listener(event_subsystem, DisplayCloseEvent, self.on_display_close)
-        self._add_listener(event_subsystem, DisplayFocusEvent, self.on_display_focus)
-        self._add_listener(event_subsystem, InputScrollEvent, self.on_input_scroll)
-
-    def _add_listener[TEvent: Event](
-        self, event_subsystem: EventSubsystem, event_type: type[TEvent], callback: Callable[[TEvent], None]
-    ) -> None:
-        self._connections.append((event_type, event_subsystem.add_listener(event_type, callback)))
-
-    def _disconnect_events(self, event_subsystem: EventSubsystem | None) -> None:
-        if event_subsystem is not None:
-            for event_type, connection_id in self._connections:
-                event_subsystem.remove_listener(event_type, connection_id)
-
-        self._connections.clear()
 
     def _set_active_display(self, display_id: int | None) -> None:
         if self._active_display_id == display_id:

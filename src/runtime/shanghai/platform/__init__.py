@@ -17,6 +17,7 @@ from .input_action import InputAction, InputActionContext, InputPhase
 from .input_events import InputEvent, InputScrollEvent
 from .input_states import ButtonCode, InputControl, KeyCode, MouseValue
 from .input_subsystem import InputSubsystem
+from .platform_plugin import PlatformPlugin
 
 __all__ = [
     "ButtonCode",
@@ -42,4 +43,5 @@ __all__ = [
     "InputSubsystem",
     "KeyCode",
     "MouseValue",
+    "PlatformPlugin",
 ]

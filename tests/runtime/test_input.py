@@ -12,13 +12,13 @@ from shanghai.platform import (
     ButtonCode,
     Display,
     DisplaySubsystem,
-    EventSubsystem,
     InputAction,
     InputActionContext,
     InputPhase,
     InputSubsystem,
     KeyCode,
     MouseValue,
+    PlatformPlugin,
 )
 from shanghai.platform.input_states import InputValue
 
@@ -50,10 +50,11 @@ class _InputFixture:
 
 @pytest.fixture
 def fixture(mock_glfw: MockGLFW) -> _InputFixture:
-    """창, 이벤트, 입력 서브시스템을 추가하고 시작한 엔진을 제공합니다."""
+    """플랫폼 플러그인을 설치하고 시작한 엔진을 제공합니다."""
     context: SystemContext = SystemContext(Engine(), App())
+    PlatformPlugin().on_install(context)
+    # 플러그인이 등록한 서브시스템은 다시 추가하면 기존 객체가 반환됩니다.
     displays: DisplaySubsystem = context.engine.add_subsystem(DisplaySubsystem)
-    context.engine.add_subsystem(EventSubsystem)
     input_subsystem: InputSubsystem = context.app.add_subsystem(InputSubsystem)
     assert context.engine.startup(context) is SystemStatus.CONTINUE
     assert context.app.startup(context) is SystemStatus.CONTINUE
@@ -283,20 +284,8 @@ def test_active_display_is_released_on_close_and_destroy(fixture: _InputFixture)
     assert fixture.input.active_display is None
 
 
-def test_subsystem_requires_display_and_event_subsystems(mock_glfw: MockGLFW) -> None:
-    """창이나 이벤트 서브시스템이 없으면 시작을 거부하는지 검증합니다."""
+def test_subsystem_requires_display_subsystem(mock_glfw: MockGLFW) -> None:
+    """창 서브시스템이 없으면 시작을 거부하는지 검증합니다."""
     context: SystemContext = SystemContext(Engine(), App())
-    context.engine.add_subsystem(DisplaySubsystem)
-    with pytest.raises(RuntimeError, match="EventSubsystem"):
+    with pytest.raises(RuntimeError, match="DisplaySubsystem"):
         InputSubsystem().on_startup(context)
-
-
-def test_shutdown_disconnects_events(fixture: _InputFixture) -> None:
-    """앱을 종료하면 이벤트 구독이 모두 해제되는지 검증합니다."""
-    fixture.context.app.shutdown(fixture.context)
-    fixture.open_window()
-    events: EventSubsystem | None = fixture.context.engine.get_subsystem(EventSubsystem)
-    assert events is not None
-    events.on_tick(fixture.context)
-    assert fixture.input._active_display_id is None
-    assert fixture.input._connections == []

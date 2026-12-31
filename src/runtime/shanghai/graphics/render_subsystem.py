@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from functools import cache, partial
+from functools import cache
 from typing import TYPE_CHECKING, ClassVar, override
 
 import wgpu
 from wgpu.backends.wgpu_native.extras import set_instance_extras
 
 from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
-from ..platform import Display, DisplayCloseEvent, DisplayCreateEvent, DisplaySubsystem, EventSubsystem
+from ..platform import Display, DisplayCloseEvent, DisplayCreateEvent, DisplaySubsystem
 from .gpu_device import GPUDevice, GPUDeviceOptions
 from .gpu_render_pass import GPUColorTargetOptions, GPUDepthStencilTargetOptions, GPULoadOp, GPUStoreOp
 
@@ -41,8 +41,7 @@ class RenderSubsystem(EngineSubsystem):
         self._command_buffer: GPUCommandBuffer | None = None
         self._swap_chains: dict[int, GPUSwapChain] = {}
         self._render_signal: Signal[SystemContext] = Signal()
-        self._display_create_connection: ConnectionID | None = None
-        self._display_close_connection: ConnectionID | None = None
+        self._display_subsystem: DisplaySubsystem | None = None
 
     @property
     def device(self) -> GPUDevice | None:
@@ -56,7 +55,7 @@ class RenderSubsystem(EngineSubsystem):
 
     @override
     def on_startup(self, context: SystemContext) -> SystemStatus:
-        """엔진이 해당 서브시스템을 초기화할 때 GPU 장치를 생성하고 창 이벤트를 구독합니다.
+        """엔진이 해당 서브시스템을 초기화할 때 GPU 장치를 생성하고 기존 창을 연결합니다.
 
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
@@ -70,17 +69,9 @@ class RenderSubsystem(EngineSubsystem):
         options: GPUDeviceOptions = GPUDeviceOptions()
         self._device = self._create_device(options)
 
-        event_subsystem: EventSubsystem | None = context.engine.get_subsystem(EventSubsystem)
-        display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
-        if event_subsystem is not None:
-            if display_subsystem is not None:
-                self._display_create_connection = event_subsystem.add_listener(
-                    DisplayCreateEvent, partial(self._on_display_create, display_subsystem)
-                )
-            self._display_close_connection = event_subsystem.add_listener(DisplayCloseEvent, self._on_display_close)
-
-        if display_subsystem is not None:
-            self._attach_existing_displays(display_subsystem)
+        self._display_subsystem = context.engine.get_subsystem(DisplaySubsystem)
+        if self._display_subsystem is not None:
+            self._attach_existing_displays(self._display_subsystem)
 
         return SystemStatus.CONTINUE
 
@@ -143,7 +134,7 @@ class RenderSubsystem(EngineSubsystem):
 
     @override
     def on_shutdown(self, context: SystemContext) -> None:
-        """이벤트 구독을 해제하고 모든 스왑 체인과 GPU 장치를 역순으로 안전하게 해제합니다.
+        """모든 스왑 체인과 GPU 장치를 역순으로 안전하게 해제합니다.
 
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
@@ -151,22 +142,13 @@ class RenderSubsystem(EngineSubsystem):
         Note:
             개별 스왑 체인 해제 중 예외가 발생하더라도 나머지 스왑 체인을 끝까지 해제한 뒤 장치를 닫습니다.
         """
-        event_subsystem: EventSubsystem | None = context.engine.get_subsystem(EventSubsystem)
-        if event_subsystem is not None:
-            if self._display_create_connection is not None:
-                event_subsystem.remove_listener(DisplayCreateEvent, self._display_create_connection)
-            if self._display_close_connection is not None:
-                event_subsystem.remove_listener(DisplayCloseEvent, self._display_close_connection)
-
-        self._display_create_connection = None
-        self._display_close_connection = None
-
         device: GPUDevice | None = self._device
         try:
             if device is not None:
                 self._release_swap_chains_and_device(device)
         finally:
             self._command_buffer = None
+            self._display_subsystem = None
             self._render_signal.clear()
 
     def attach_display(self, display: Display) -> GPUSwapChain:
@@ -249,6 +231,29 @@ class RenderSubsystem(EngineSubsystem):
         """
         self._render_signal.disconnect(connection_id)
 
+    def on_display_create(self, event: DisplayCreateEvent) -> None:
+        """창이 생성된 뒤 호출됩니다.
+
+        Args:
+            event: 생성된 창의 이벤트 정보
+        """
+        if self._display_subsystem is None or self._device is None or not self._device.is_valid:
+            return
+
+        display: Display | None = self._display_subsystem.find_display_by_id(event.display_id)
+        if display is None:
+            return
+
+        self.attach_display(display)
+
+    def on_display_close(self, event: DisplayCloseEvent) -> None:
+        """창의 닫기 요청을 받았을 때 호출됩니다.
+
+        Args:
+            event: 닫기 요청을 받은 창의 이벤트 정보
+        """
+        self.detach_display(event.display_id)
+
     def _record_display(
         self,
         context: SystemContext,
@@ -292,19 +297,6 @@ class RenderSubsystem(EngineSubsystem):
 
         if first_error is not None:
             raise first_error
-
-    def _on_display_create(self, display_subsystem: DisplaySubsystem, event: DisplayCreateEvent) -> None:
-        if self._device is None or not self._device.is_valid:
-            return
-
-        display: Display | None = display_subsystem.find_display_by_id(event.display_id)
-        if display is None:
-            return
-
-        self.attach_display(display)
-
-    def _on_display_close(self, event: DisplayCloseEvent) -> None:
-        self.detach_display(event.display_id)
 
     def _require_device(self) -> GPUDevice:
         if self._device is None or not self._device.is_valid:

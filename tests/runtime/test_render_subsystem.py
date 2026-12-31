@@ -26,6 +26,7 @@ from shanghai.graphics import (
     GPUVertexAttribute,
     GPUVertexBufferDescription,
     GPUVertexElementFormat,
+    GraphicsPlugin,
     RenderSubsystem,
 )
 from shanghai.platform import Display, DisplayOptions, DisplaySubsystem, EventSubsystem
@@ -181,9 +182,12 @@ def fixture(
     monkeypatch.setattr(GPUCommandBuffer, "cancel", track_cancel)
 
     engine: Engine = Engine()
+    context: SystemContext = SystemContext(engine, App())
+    GraphicsPlugin().on_install(context)
+    # 플러그인이 등록한 서브시스템은 다시 추가하면 기존 객체가 반환됩니다.
     return RenderFixture(
         engine=engine,
-        context=SystemContext(engine, App()),
+        context=context,
         events=engine.add_subsystem(EventSubsystem),
         displays=engine.add_subsystem(DisplaySubsystem),
         render=engine.add_subsystem(RenderSubsystem),
