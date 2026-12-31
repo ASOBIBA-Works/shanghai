@@ -1,19 +1,21 @@
-"""런타임 테스트에서 공유하는 모의 SDL3와 GPU 장치 픽스처를 제공합니다."""
+"""런타임 테스트에서 공유하는 모의 GLFW와 GPU 장치 픽스처를 제공합니다."""
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterator
-from dataclasses import dataclass
-from typing import Any, cast
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from types import SimpleNamespace
 
+import glfw
 import pytest
 import wgpu
 
-from anaheim._dependencies import _sdl3_helpers as sdl3_helpers_module
 from anaheim.graphics import GPUDevice, GPUDeviceOptions, RenderSubsystem
 from anaheim.platform import display as display_module
 from anaheim.platform import display_subsystem as display_subsystem_module
+from anaheim.platform import event_subsystem as event_subsystem_module
+from anaheim.platform import input_subsystem as input_subsystem_module
 
 from .gpu_helpers import GPUTester
 
@@ -21,22 +23,12 @@ _GPU_BACKENDS: dict[str, tuple[str, ...]] = {"win32": ("Vulkan", "D3D12"), "darw
 """운영체제별로 검증할 wgpu 백엔드 이름이며, 목록에 없으면 Vulkan만 검증합니다."""
 
 
-class MockCDataInt:
-    """ctypes 정수 래퍼 계약을 흉내 내는 테스트용 객체."""
-
-    def __init__(self, value: int) -> None:
-        self.value: int = value
-
-
 @dataclass(slots=True)
 class MockWindowState:
-    """모의 SDL 창 하나의 내부 상태를 보관합니다."""
+    """모의 GLFW 창 하나의 내부 상태를 보관합니다."""
 
-    window_id: int | MockCDataInt
-    """창 식별자."""
-
-    title: bytes | None = b"anaheim"
-    """현재 창 제목 바이트열."""
+    title: str | None = "anaheim"
+    """현재 창 제목."""
 
     position: tuple[int, int] = (10, 20)
     """현재 창 좌표."""
@@ -44,252 +36,248 @@ class MockWindowState:
     size: tuple[int, int] = (1280, 720)
     """현재 클라이언트 영역 크기."""
 
-    borders: tuple[int, int, int, int] = (30, 8, 8, 8)
-    """상, 좌, 하, 우 장식 두께."""
+    frame: tuple[int, int, int, int] = (8, 30, 8, 8)
+    """좌, 상, 우, 하 장식 두께."""
 
-    flags: int | MockCDataInt = 0
-    """현재 창 비트 플래그."""
+    attributes: dict[int, int] = field(default_factory=dict)
+    """창 속성별 현재 값."""
+
+    callbacks: dict[str, Callable[..., None]] = field(default_factory=dict)
+    """이벤트 종류별로 등록된 콜백."""
+
+    pressed_keys: set[int] = field(default_factory=set)
+    """눌려 있는 GLFW 키."""
+
+    pressed_buttons: set[int] = field(default_factory=set)
+    """눌려 있는 GLFW 마우스 버튼."""
+
+    cursor_position: tuple[float, float] = (0.0, 0.0)
+    """클라이언트 영역 기준 커서 좌표."""
+
+    cursor_mode: int = glfw.CURSOR_NORMAL
+    """현재 커서 모드."""
 
 
-class MockSDL:
-    """Display와 DisplaySubsystem 단위 테스트용 모의 SDL3 바인딩을 제공합니다."""
+class MockGLFW:
+    """플랫폼 계층 단위 테스트용 모의 GLFW 모듈을 제공합니다."""
 
-    INIT_VIDEO: int = 0x20
-    WINDOW_HIDDEN: int = 0x08
-    WINDOW_RESIZABLE: int = 0x20
-    WINDOW_BORDERLESS: int = 0x10
-    WINDOW_MINIMIZED: int = 0x40
-    WINDOW_ALWAYS_ON_TOP: int = 0x10000
+    FALSE: int = glfw.FALSE
+    CLIENT_API: int = glfw.CLIENT_API
+    NO_API: int = glfw.NO_API
+    VISIBLE: int = glfw.VISIBLE
+    AUTO_ICONIFY: int = glfw.AUTO_ICONIFY
+    FOCUSED: int = glfw.FOCUSED
+    ICONIFIED: int = glfw.ICONIFIED
+    RESIZABLE: int = glfw.RESIZABLE
+    DECORATED: int = glfw.DECORATED
+    FLOATING: int = glfw.FLOATING
+    PRESS: int = glfw.PRESS
+    CURSOR: int = glfw.CURSOR
+    CURSOR_NORMAL: int = glfw.CURSOR_NORMAL
+    CURSOR_DISABLED: int = glfw.CURSOR_DISABLED
+    PLATFORM_WIN32: int = glfw.PLATFORM_WIN32
+    PLATFORM_COCOA: int = glfw.PLATFORM_COCOA
+    PLATFORM_WAYLAND: int = glfw.PLATFORM_WAYLAND
+    PLATFORM_X11: int = glfw.PLATFORM_X11
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.windows: dict[object, MockWindowState] = {}
-        self.results: dict[str, bool] = {}
-        self.error_message: bytes | None = b"mock sdl error"
-        self.create_window_handles: list[object | None] = []
-        self.window_id_override: int | MockCDataInt | None = None
+        self.hints: dict[int, int] = {}
+        self.failures: set[str] = set()
+        self.pending_events: list[Callable[[], None]] = []
+        self.platform: int = glfw.PLATFORM_WIN32
+        self.monitor: object | None = object()
         self.destroy_window_error: BaseException | None = None
-        self._next_id: int = 1
+        self._error: tuple[int, bytes | None] = (0, None)
 
     def add_window(
         self,
         *,
-        window_id: int | MockCDataInt | None = None,
-        title: bytes | None = b"anaheim",
+        title: str | None = "anaheim",
         position: tuple[int, int] = (10, 20),
         size: tuple[int, int] = (1280, 720),
-        borders: tuple[int, int, int, int] = (30, 8, 8, 8),
-        flags: int | MockCDataInt = 0,
+        frame: tuple[int, int, int, int] = (8, 30, 8, 8),
+        attributes: dict[int, int] | None = None,
     ) -> object:
         """테스트용 모의 창 핸들을 등록하고 반환합니다."""
         handle: object = object()
-        resolved_id: int | MockCDataInt = self._allocate_id() if window_id is None else window_id
-        self.windows[handle] = MockWindowState(
-            window_id=resolved_id,
-            title=title,
-            position=position,
-            size=size,
-            borders=borders,
-            flags=flags,
-        )
+        merged: dict[int, int] = {
+            self.FOCUSED: 0,
+            self.ICONIFIED: 0,
+            self.RESIZABLE: 1,
+            self.DECORATED: 1,
+            self.FLOATING: 0,
+        }
+        merged.update(attributes or {})
+        self.windows[handle] = MockWindowState(title, position, size, frame, merged)
         return handle
 
-    def InitSubSystem(self, flags: int) -> bool:
-        self.calls.append(("InitSubSystem", str(flags)))
-        return self.results.get("InitSubSystem", True)
+    def emit(self, handle: object, kind: str, *args: float) -> None:
+        """다음 poll_events에서 지정한 창의 콜백이 호출되도록 예약합니다."""
+        self.pending_events.append(lambda: self.windows[handle].callbacks[kind](handle, *args))
 
-    def QuitSubSystem(self, flags: int) -> None:
-        self.calls.append(("QuitSubSystem", str(flags)))
+    def get_error(self) -> tuple[int, bytes | None]:
+        error: tuple[int, bytes | None] = self._error
+        self._error = (0, None)
+        return error
 
-    def GetError(self) -> bytes | None:
-        self.calls.append(("GetError",))
-        return self.error_message
+    def init(self) -> int:
+        return int(self._record("init"))
 
-    def CreateWindow(self, title: bytes, w: int, h: int, flags: int) -> object | None:
-        self.calls.append(("CreateWindow", title.decode("utf-8", errors="replace"), str(w), str(h), str(flags)))
-        if self.create_window_handles:
-            return self.create_window_handles.pop(0)
+    def terminate(self) -> None:
+        self._record("terminate")
 
-        if not self.results.get("CreateWindow", True):
+    def poll_events(self) -> None:
+        self._record("poll_events")
+        events: list[Callable[[], None]] = self.pending_events
+        self.pending_events = []
+        for event in events:
+            event()
+
+    def default_window_hints(self) -> None:
+        self.hints.clear()
+
+    def window_hint(self, hint: int, value: int) -> None:
+        self.hints[hint] = value
+
+    def create_window(self, width: int, height: int, title: str, monitor: object, share: object) -> object | None:
+        if not self._record("create_window", title, width, height):
             return None
 
-        resolved_id: int | MockCDataInt = (
-            self._allocate_id() if self.window_id_override is None else self.window_id_override
-        )
-        return self.add_window(window_id=resolved_id, title=title, size=(w, h), flags=flags)
+        attributes: dict[int, int] = {
+            hint: self.hints[hint] for hint in (self.RESIZABLE, self.DECORATED, self.FLOATING) if hint in self.hints
+        }
+        return self.add_window(title=title, size=(width, height), attributes=attributes)
 
-    def DestroyWindow(self, window: object) -> None:
-        self.calls.append(("DestroyWindow", str(id(window))))
+    def destroy_window(self, window: object) -> None:
+        self._record("destroy_window")
         if self.destroy_window_error is not None:
             raise self.destroy_window_error
 
         self.windows.pop(window, None)
 
-    def GetWindowID(self, window: object) -> int | MockCDataInt:
-        self.calls.append(("GetWindowID", str(id(window))))
-        return self.windows[window].window_id
-
-    def GetWindowTitle(self, window: object) -> bytes | None:
-        self.calls.append(("GetWindowTitle", str(id(window))))
+    def get_window_title(self, window: object) -> str | None:
+        self._record("get_window_title")
         return self.windows[window].title
 
-    def SetWindowTitle(self, window: object, title: bytes) -> bool:
-        self.calls.append(("SetWindowTitle", title.decode("utf-8", errors="replace")))
-        if not self.results.get("SetWindowTitle", True):
-            return False
+    def set_window_title(self, window: object, title: str) -> None:
+        if self._record("set_window_title", title):
+            self.windows[window].title = title
 
-        self.windows[window].title = title
-        return True
+    def get_window_pos(self, window: object) -> tuple[int, int]:
+        return self.windows[window].position if self._record("get_window_pos") else (0, 0)
 
-    def GetWindowPosition(self, window: object, x: object, y: object) -> bool:
-        self.calls.append(("GetWindowPosition", str(id(window))))
-        if not self.results.get("GetWindowPosition", True):
-            return False
+    def set_window_pos(self, window: object, x: int, y: int) -> None:
+        if self._record("set_window_pos", x, y):
+            self.windows[window].position = (x, y)
 
-        pos_x, pos_y = self.windows[window].position
-        _set_c_int(x, pos_x)
-        _set_c_int(y, pos_y)
-        return True
+    def get_window_size(self, window: object) -> tuple[int, int]:
+        return self.windows[window].size if self._record("get_window_size") else (0, 0)
 
-    def SetWindowPosition(self, window: object, x: int, y: int) -> bool:
-        self.calls.append(("SetWindowPosition", str(x), str(y)))
-        if not self.results.get("SetWindowPosition", True):
-            return False
+    def set_window_size(self, window: object, width: int, height: int) -> None:
+        if self._record("set_window_size", width, height):
+            self.windows[window].size = (width, height)
 
-        self.windows[window].position = (x, y)
-        return True
+    def get_framebuffer_size(self, window: object) -> tuple[int, int]:
+        return self.windows[window].size if self._record("get_framebuffer_size") else (0, 0)
 
-    def GetWindowSize(self, window: object, w: object, h: object) -> bool:
-        self.calls.append(("GetWindowSize", str(id(window))))
-        if not self.results.get("GetWindowSize", True):
-            return False
+    def get_window_frame_size(self, window: object) -> tuple[int, int, int, int]:
+        return self.windows[window].frame if self._record("get_window_frame_size") else (0, 0, 0, 0)
 
-        width, height = self.windows[window].size
-        _set_c_int(w, width)
-        _set_c_int(h, height)
-        return True
+    def get_window_attrib(self, window: object, attrib: int) -> int:
+        return self.windows[window].attributes[attrib] if self._record("get_window_attrib") else 0
 
-    def GetWindowSizeInPixels(self, window: object, w: object, h: object) -> bool:
-        self.calls.append(("GetWindowSizeInPixels", str(id(window))))
-        if not self.results.get("GetWindowSizeInPixels", True):
-            return False
+    def set_window_attrib(self, window: object, attrib: int, value: int) -> None:
+        if self._record("set_window_attrib", attrib, value):
+            self.windows[window].attributes[attrib] = value
 
-        width, height = self.windows[window].size
-        _set_c_int(w, width)
-        _set_c_int(h, height)
-        return True
+    def show_window(self, window: object) -> None:
+        self._record("show_window")
 
-    def SetWindowSize(self, window: object, w: int, h: int) -> bool:
-        self.calls.append(("SetWindowSize", str(w), str(h)))
-        if not self.results.get("SetWindowSize", True):
-            return False
+    def iconify_window(self, window: object) -> None:
+        self._record("iconify_window")
 
-        self.windows[window].size = (w, h)
-        return True
+    def maximize_window(self, window: object) -> None:
+        self._record("maximize_window")
 
-    def GetWindowBordersSize(
-        self,
-        window: object,
-        top: object,
-        left: object,
-        bottom: object,
-        right: object,
-    ) -> bool:
-        self.calls.append(("GetWindowBordersSize", str(id(window))))
-        if not self.results.get("GetWindowBordersSize", True):
-            return False
+    def get_primary_monitor(self) -> object | None:
+        return self.monitor
 
-        b_top, b_left, b_bottom, b_right = self.windows[window].borders
-        _set_c_int(top, b_top)
-        _set_c_int(left, b_left)
-        _set_c_int(bottom, b_bottom)
-        _set_c_int(right, b_right)
-        return True
+    def get_video_mode(self, monitor: object) -> SimpleNamespace:
+        return SimpleNamespace(size=SimpleNamespace(width=1920, height=1080), refresh_rate=60)
 
-    def GetWindowFlags(self, window: object) -> int | MockCDataInt:
-        self.calls.append(("GetWindowFlags", str(id(window))))
-        return self.windows[window].flags
+    def set_window_monitor(
+        self, window: object, monitor: object, x: int, y: int, width: int, height: int, refresh_rate: int
+    ) -> None:
+        self._record("set_window_monitor", x, y, width, height, refresh_rate)
 
-    def SetWindowBordered(self, window: object, bordered: bool) -> bool:
-        self.calls.append(("SetWindowBordered", str(bordered)))
-        if not self.results.get("SetWindowBordered", True):
-            return False
+    def set_window_close_callback(self, window: object, callback: Callable[..., None]) -> None:
+        self.windows[window].callbacks["close"] = callback
 
-        current_flags: int = _raw_int(self.windows[window].flags)
-        if bordered:
-            self.windows[window].flags = current_flags & ~self.WINDOW_BORDERLESS
-        else:
-            self.windows[window].flags = current_flags | self.WINDOW_BORDERLESS
-        return True
+    def set_window_focus_callback(self, window: object, callback: Callable[..., None]) -> None:
+        self.windows[window].callbacks["focus"] = callback
 
-    def SetWindowResizable(self, window: object, resizable: bool) -> bool:
-        self.calls.append(("SetWindowResizable", str(resizable)))
-        if not self.results.get("SetWindowResizable", True):
-            return False
+    def set_window_pos_callback(self, window: object, callback: Callable[..., None]) -> None:
+        self.windows[window].callbacks["pos"] = callback
 
-        current_flags: int = _raw_int(self.windows[window].flags)
-        if resizable:
-            self.windows[window].flags = current_flags | self.WINDOW_RESIZABLE
-        else:
-            self.windows[window].flags = current_flags & ~self.WINDOW_RESIZABLE
-        return True
+    def set_window_size_callback(self, window: object, callback: Callable[..., None]) -> None:
+        self.windows[window].callbacks["size"] = callback
 
-    def SetWindowAlwaysOnTop(self, window: object, on_top: bool) -> bool:
-        self.calls.append(("SetWindowAlwaysOnTop", str(on_top)))
-        if not self.results.get("SetWindowAlwaysOnTop", True):
-            return False
+    def set_scroll_callback(self, window: object, callback: Callable[..., None]) -> None:
+        self.windows[window].callbacks["scroll"] = callback
 
-        current_flags: int = _raw_int(self.windows[window].flags)
-        if on_top:
-            self.windows[window].flags = current_flags | self.WINDOW_ALWAYS_ON_TOP
-        else:
-            self.windows[window].flags = current_flags & ~self.WINDOW_ALWAYS_ON_TOP
-        return True
+    def get_key(self, window: object, key: int) -> int:
+        return int(key in self.windows[window].pressed_keys)
 
-    def ShowWindow(self, window: object) -> bool:
-        self.calls.append(("ShowWindow", str(id(window))))
-        return self.results.get("ShowWindow", True)
+    def get_mouse_button(self, window: object, button: int) -> int:
+        return int(button in self.windows[window].pressed_buttons)
 
-    def MinimizeWindow(self, window: object) -> bool:
-        self.calls.append(("MinimizeWindow", str(id(window))))
-        return self.results.get("MinimizeWindow", True)
+    def get_cursor_pos(self, window: object) -> tuple[float, float]:
+        return self.windows[window].cursor_position
 
-    def MaximizeWindow(self, window: object) -> bool:
-        self.calls.append(("MaximizeWindow", str(id(window))))
-        return self.results.get("MaximizeWindow", True)
+    def set_input_mode(self, window: object, mode: int, value: int) -> None:
+        if self._record("set_input_mode", mode, value):
+            self.windows[window].cursor_mode = value
 
-    def SetWindowFullscreen(self, window: object, fullscreen: bool) -> bool:
-        self.calls.append(("SetWindowFullscreen", str(fullscreen)))
-        return self.results.get("SetWindowFullscreen", True)
+    def get_platform(self) -> int:
+        return self.platform
 
-    def _allocate_id(self) -> int:
-        allocated: int = self._next_id
-        self._next_id += 1
-        return allocated
+    def get_win32_window(self, window: object) -> int:
+        return 11
 
+    def get_cocoa_window(self, window: object) -> int:
+        return 22
 
-def _set_c_int(target: object, value: int) -> None:
-    """ctypes.byref(c_int) 인자가 감싼 정수 객체에 값을 기록합니다."""
-    # _CArgObject._obj는 비공개 속성이라 타입 계약 밖 경계에서만 Any를 사용합니다.
-    cast(Any, target)._obj.value = value
+    def get_wayland_display(self) -> int:
+        return 33
 
+    def get_wayland_window(self, window: object) -> int:
+        return 34
 
-def _raw_int(value: int | MockCDataInt) -> int:
-    """정수 또는 모의 CDataInt에서 파이썬 정수를 추출합니다."""
-    if isinstance(value, int):
-        return value
+    def get_x11_display(self) -> int:
+        return 44
 
-    return value.value
+    def get_x11_window(self, window: object) -> int:
+        return 45
+
+    def _record(self, name: str, *args: object) -> bool:
+        """호출을 기록하고, 실패로 지정된 함수면 GLFW 오류를 남긴 뒤 False를 반환합니다."""
+        self.calls.append((name, *map(str, args)))
+        if name not in self.failures:
+            return True
+
+        self._error = (glfw.PLATFORM_ERROR, b"mock glfw error")
+        return False
 
 
 @pytest.fixture
-def mock_sdl(monkeypatch: pytest.MonkeyPatch) -> MockSDL:
-    """Display와 DisplaySubsystem의 SDL 참조를 모의 구현으로 교체합니다."""
-    sdl: MockSDL = MockSDL()
-    monkeypatch.setattr(display_module, "SDL", sdl)
-    monkeypatch.setattr(display_subsystem_module, "SDL", sdl)
-    monkeypatch.setattr(sdl3_helpers_module, "SDL", sdl)
-    return sdl
+def mock_glfw(monkeypatch: pytest.MonkeyPatch) -> MockGLFW:
+    """플랫폼 모듈의 GLFW 참조를 모의 구현으로 교체합니다."""
+    mock: MockGLFW = MockGLFW()
+    for module in (display_module, display_subsystem_module, event_subsystem_module, input_subsystem_module):
+        monkeypatch.setattr(module, "glfw", mock)
+    return mock
 
 
 @pytest.fixture(scope="session", params=_GPU_BACKENDS.get(sys.platform, ("Vulkan",)))

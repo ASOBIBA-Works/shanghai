@@ -8,77 +8,66 @@ import pytest
 
 from anaheim.platform import Display
 
-from .conftest import MockCDataInt, MockSDL
+from .conftest import MockGLFW
 
 
-def _make_display(mock_sdl: MockSDL, **kwargs: Any) -> Display:
+def _make_display(mock_glfw: MockGLFW, **kwargs: Any) -> Display:
     """모의 창 핸들로 Display 인스턴스를 생성합니다."""
-    handle: object = mock_sdl.add_window(**kwargs)
-    return Display(cast(Any, handle))
+    handle: object = mock_glfw.add_window(**kwargs)
+    return Display(1, cast(Any, handle))
 
 
-def test_init_supports_int_and_cdata_int_and_rejects_zero(mock_sdl: MockSDL) -> None:
-    """GetWindowID 반환 형식(int, CDataInt)과 0 실패 처리를 검증합니다."""
-    int_display: Display = _make_display(mock_sdl, window_id=7)
-    assert int_display.id == 7
-    assert int_display.should_close is False
-
-    cdata_display: Display = _make_display(mock_sdl, window_id=MockCDataInt(42))
-    assert cdata_display.id == 42
-
-    mock_sdl.error_message = b"no id"
-    invalid_handle: object = mock_sdl.add_window(window_id=0)
-    with pytest.raises(RuntimeError, match="no id"):
-        Display(cast(Any, invalid_handle))
+def test_init_keeps_given_id(mock_glfw: MockGLFW) -> None:
+    """전달받은 식별자와 닫기 요청 초기값을 검증합니다."""
+    display: Display = Display(7, cast(Any, mock_glfw.add_window()))
+    assert display.id == 7
+    assert display.should_close is False
 
 
-def test_should_close_property(mock_sdl: MockSDL) -> None:
+def test_should_close_property(mock_glfw: MockGLFW) -> None:
     """should_close 플래그 변경을 검증합니다."""
-    display: Display = _make_display(mock_sdl)
+    display: Display = _make_display(mock_glfw)
     assert display.should_close is False
 
     display.should_close = True
     assert display.should_close is True
 
 
-def test_caption_get_set_and_validation(mock_sdl: MockSDL) -> None:
-    """창 제목 UTF-8 디코딩·인코딩, None, 손상 바이트, 널 문자 및 실패 처리를 검증합니다."""
-    display: Display = _make_display(mock_sdl, title="창 제목".encode())
+def test_caption_get_set_and_validation(mock_glfw: MockGLFW) -> None:
+    """창 제목 조회·변경, None, 널 문자 및 실패 처리를 검증합니다."""
+    display: Display = _make_display(mock_glfw, title="창 제목")
     assert display.caption == "창 제목"
 
-    handle: object = next(iter(mock_sdl.windows))
-    mock_sdl.windows[handle].title = None
+    (window,) = mock_glfw.windows.values()
+    window.title = None
     assert display.caption == ""
 
-    mock_sdl.windows[handle].title = b"\xffabc"
-    assert display.caption == "\ufffdabc"
-
     display.caption = "새 제목"
-    assert mock_sdl.windows[handle].title == "새 제목".encode()
+    assert window.title == "새 제목"
 
-    mock_sdl.calls.clear()
+    mock_glfw.calls.clear()
     with pytest.raises(ValueError, match="널 문자"):
         display.caption = "잘못된\0제목"
-    assert not any(call[0] == "SetWindowTitle" for call in mock_sdl.calls)
+    assert not any(call[0] == "set_window_title" for call in mock_glfw.calls)
 
-    mock_sdl.results["SetWindowTitle"] = False
-    with pytest.raises(RuntimeError, match="창 제목 변경"):
+    mock_glfw.failures.add("set_window_title")
+    with pytest.raises(RuntimeError, match="창 제목 변경.*mock glfw error"):
         display.caption = "실패 제목"
 
 
-def test_position_get_set_and_errors(mock_sdl: MockSDL) -> None:
-    """창 위치 조회·변경 및 SDL 실패 처리를 검증합니다."""
-    display: Display = _make_display(mock_sdl, position=(120, 340))
+def test_position_get_set_and_errors(mock_glfw: MockGLFW) -> None:
+    """창 위치 조회·변경 및 GLFW 실패 처리를 검증합니다."""
+    display: Display = _make_display(mock_glfw, position=(120, 340))
     assert display.position == (120, 340)
 
     display.position = (50, 60)
     assert display.position == (50, 60)
 
-    mock_sdl.results["GetWindowPosition"] = False
+    mock_glfw.failures.add("get_window_pos")
     with pytest.raises(RuntimeError, match="창 위치 조회"):
         _ = display.position
 
-    mock_sdl.results["SetWindowPosition"] = False
+    mock_glfw.failures.add("set_window_pos")
     with pytest.raises(RuntimeError, match="창 위치 변경"):
         display.position = (1, 2)
 
@@ -94,37 +83,37 @@ def test_position_get_set_and_errors(mock_sdl: MockSDL) -> None:
         (100, Display.MAX_WINDOW_SIZE + 1),
     ],
 )
-def test_client_size_rejects_out_of_range_values(mock_sdl: MockSDL, invalid_size: tuple[int, int]) -> None:
-    """client_size 범위 이탈 입력 시 SDL 호출 없이 ValueError가 발생하는지 검증합니다."""
-    display: Display = _make_display(mock_sdl)
-    mock_sdl.calls.clear()
+def test_client_size_rejects_out_of_range_values(mock_glfw: MockGLFW, invalid_size: tuple[int, int]) -> None:
+    """client_size 범위 이탈 입력 시 GLFW 호출 없이 ValueError가 발생하는지 검증합니다."""
+    display: Display = _make_display(mock_glfw)
+    mock_glfw.calls.clear()
 
     with pytest.raises(ValueError):
         display.client_size = invalid_size
 
-    assert not any(call[0] == "SetWindowSize" for call in mock_sdl.calls)
+    assert not any(call[0] == "set_window_size" for call in mock_glfw.calls)
 
 
-def test_client_size_bounds_and_errors(mock_sdl: MockSDL) -> None:
-    """client_size 허용 경계값과 SDL 실패 처리를 검증합니다."""
-    display: Display = _make_display(mock_sdl, size=(640, 480))
+def test_client_size_bounds_and_errors(mock_glfw: MockGLFW) -> None:
+    """client_size 허용 경계값과 GLFW 실패 처리를 검증합니다."""
+    display: Display = _make_display(mock_glfw, size=(640, 480))
     assert display.client_size == (640, 480)
 
     display.client_size = (1, Display.MAX_WINDOW_SIZE)
     assert display.client_size == (1, Display.MAX_WINDOW_SIZE)
 
-    mock_sdl.results["GetWindowSize"] = False
+    mock_glfw.failures.add("get_window_size")
     with pytest.raises(RuntimeError, match="클라이언트 크기 조회"):
         _ = display.client_size
 
-    mock_sdl.results["SetWindowSize"] = False
+    mock_glfw.failures.add("set_window_size")
     with pytest.raises(RuntimeError, match="클라이언트 크기 변경"):
         display.client_size = (800, 600)
 
 
-def test_size_with_borders_and_borderless(mock_sdl: MockSDL) -> None:
+def test_size_with_borders_and_borderless(mock_glfw: MockGLFW) -> None:
     """테두리 포함 외곽 크기 계산·역산과 무테두리 창 예외 처리를 검증합니다."""
-    bordered_display: Display = _make_display(mock_sdl, size=(800, 600), borders=(30, 8, 8, 8), flags=0)
+    bordered_display: Display = _make_display(mock_glfw, size=(800, 600), frame=(8, 30, 8, 8))
     assert bordered_display.size == (816, 638)
 
     bordered_display.size = (1016, 738)
@@ -133,30 +122,30 @@ def test_size_with_borders_and_borderless(mock_sdl: MockSDL) -> None:
     with pytest.raises(ValueError):
         bordered_display.size = (16, 38)
 
-    mock_sdl.results["GetWindowBordersSize"] = False
+    mock_glfw.failures.add("get_window_frame_size")
     with pytest.raises(RuntimeError, match="창 장식 크기 조회"):
         _ = bordered_display.size
 
     borderless_display: Display = _make_display(
-        mock_sdl,
+        mock_glfw,
         size=(800, 600),
-        borders=(30, 8, 8, 8),
-        flags=mock_sdl.WINDOW_BORDERLESS,
+        frame=(8, 30, 8, 8),
+        attributes={mock_glfw.DECORATED: 0},
     )
-    mock_sdl.calls.clear()
+    mock_glfw.calls.clear()
     assert borderless_display.size == (800, 600)
     borderless_display.size = (900, 700)
     assert borderless_display.client_size == (900, 700)
-    assert not any(call[0] == "GetWindowBordersSize" for call in mock_sdl.calls)
+    assert not any(call[0] == "get_window_frame_size" for call in mock_glfw.calls)
 
 
-def test_flag_properties_get_set_and_errors(mock_sdl: MockSDL) -> None:
-    """bordered, resizable, always_on_top 플래그 판정과 변경 실패를 검증합니다."""
-    initial_flags: int = mock_sdl.WINDOW_RESIZABLE | mock_sdl.WINDOW_ALWAYS_ON_TOP
-    display: Display = _make_display(mock_sdl, flags=MockCDataInt(initial_flags))
+def test_attribute_properties_get_set_and_errors(mock_glfw: MockGLFW) -> None:
+    """bordered, resizable, always_on_top 속성 조회·변경과 변경 실패를 검증합니다."""
+    display: Display = _make_display(mock_glfw, attributes={mock_glfw.FLOATING: 1})
     assert display.bordered is True
     assert display.resizable is True
     assert display.always_on_top is True
+    assert display.minimized is False
 
     display.bordered = False
     display.resizable = False
@@ -165,27 +154,55 @@ def test_flag_properties_get_set_and_errors(mock_sdl: MockSDL) -> None:
     assert display.resizable is False
     assert display.always_on_top is False
 
-    mock_sdl.results["SetWindowBordered"] = False
+    mock_glfw.failures.add("set_window_attrib")
     with pytest.raises(RuntimeError, match="창 장식 변경"):
         display.bordered = True
-
-    mock_sdl.results["SetWindowResizable"] = False
     with pytest.raises(RuntimeError, match="창 크기 조절 설정 변경"):
         display.resizable = True
-
-    mock_sdl.results["SetWindowAlwaysOnTop"] = False
     with pytest.raises(RuntimeError, match="창 위 고정 설정 변경"):
         display.always_on_top = True
 
 
-def test_close_is_idempotent_and_blocks_subsequent_access(mock_sdl: MockSDL) -> None:
+def test_stale_error_is_not_reported(mock_glfw: MockGLFW) -> None:
+    """이전 호출이 남긴 오류를 다음 작업의 실패로 처리하지 않는지 검증합니다."""
+    display: Display = _make_display(mock_glfw)
+    mock_glfw.failures.add("show_window")
+    mock_glfw.show_window(object())
+    assert display.client_size == (1280, 720)
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [
+        (MockGLFW.PLATFORM_WIN32, {"window": 11}),
+        (MockGLFW.PLATFORM_COCOA, {"window": 22}),
+        (MockGLFW.PLATFORM_WAYLAND, {"platform": "wayland", "display": 33, "window": 34}),
+        (MockGLFW.PLATFORM_X11, {"platform": "x11", "display": 44, "window": 45}),
+    ],
+)
+def test_surface_info_matches_platform(mock_glfw: MockGLFW, platform: int, expected: dict[str, int | str]) -> None:
+    """플랫폼별로 wgpu가 요구하는 창 핸들 정보를 만드는지 검증합니다."""
+    display: Display = _make_display(mock_glfw)
+    mock_glfw.platform = platform
+    assert display._get_surface_info() == expected
+
+
+def test_surface_info_rejects_unknown_platform(mock_glfw: MockGLFW) -> None:
+    """지원하지 않는 플랫폼에서 RuntimeError가 발생하는지 검증합니다."""
+    display: Display = _make_display(mock_glfw)
+    mock_glfw.platform = 0
+    with pytest.raises(RuntimeError, match="창 핸들을 가져올 수 없습니다"):
+        display._get_surface_info()
+
+
+def test_close_is_idempotent_and_blocks_subsequent_access(mock_glfw: MockGLFW) -> None:
     """_close 중복 호출 멱등성과 종료 후 속성 접근 차단을 검증합니다."""
-    display: Display = _make_display(mock_sdl)
-    mock_sdl.calls.clear()
+    display: Display = _make_display(mock_glfw)
+    mock_glfw.calls.clear()
 
     display._close()
     display._close()
-    destroy_calls: list[tuple[str, ...]] = [call for call in mock_sdl.calls if call[0] == "DestroyWindow"]
+    destroy_calls: list[tuple[str, ...]] = [call for call in mock_glfw.calls if call[0] == "destroy_window"]
     assert len(destroy_calls) == 1
 
     with pytest.raises(RuntimeError, match="열려 있지 않습니다"):

@@ -2,7 +2,6 @@
 앱 서브시스템의 프레임 갱신을 제어합니다.
 """
 
-from collections.abc import Callable
 from typing import ClassVar, override
 
 from .app_subsystem import AppSubsystem
@@ -10,13 +9,23 @@ from .subsystem import Subsystem
 from .system import System
 from .system_context import SystemContext
 from .system_status import SystemStatus
+from .time_subsystem import TimeSubsystem
 
-_UPDATE_STEPS: tuple[Callable[[AppSubsystem, SystemContext], SystemStatus], ...] = (
-    lambda subsystem, ctx: subsystem.on_early_update(ctx),
-    lambda subsystem, ctx: subsystem.on_fixed_update(ctx),
-    lambda subsystem, ctx: subsystem.on_update(ctx),
-    lambda subsystem, ctx: subsystem.on_late_update(ctx),
-)
+
+def _early_update(subsystem: AppSubsystem, context: SystemContext) -> SystemStatus:
+    return subsystem.on_early_update(context)
+
+
+def _fixed_update(subsystem: AppSubsystem, context: SystemContext) -> SystemStatus:
+    return subsystem.on_fixed_update(context)
+
+
+def _update(subsystem: AppSubsystem, context: SystemContext) -> SystemStatus:
+    return subsystem.on_update(context)
+
+
+def _late_update(subsystem: AppSubsystem, context: SystemContext) -> SystemStatus:
+    return subsystem.on_late_update(context)
 
 
 class App(System[AppSubsystem]):
@@ -62,7 +71,7 @@ class App(System[AppSubsystem]):
 
     @override
     def routine(self, context: SystemContext) -> SystemStatus:
-        """사전, 고정, 일반, 후처리 갱신을 순서대로 한 번씩 실행합니다.
+        """사전, 고정, 일반, 후처리 갱신을 순서대로 실행합니다.
 
         Args:
             context: 실행 중인 엔진과 앱에 접근할 컨텍스트
@@ -72,9 +81,31 @@ class App(System[AppSubsystem]):
 
         Raises:
             RuntimeError: 앱이 실행 중이 아니거나 콜백 처리 중인 경우
+
+        Note:
+            엔진에 TimeSubsystem이 있으면 누적된 시간만큼 고정 갱신을 반복하고, 없으면 한 번만 실행합니다.
         """
-        for step in _UPDATE_STEPS:
-            status: SystemStatus = self._dispatch(context, AppSubsystem, step)
+        status: SystemStatus = self._dispatch(context, AppSubsystem, _early_update)
+        if status is not SystemStatus.CONTINUE:
+            return status
+
+        status = self._run_fixed_updates(context)
+        if status is not SystemStatus.CONTINUE:
+            return status
+
+        status = self._dispatch(context, AppSubsystem, _update)
+        if status is not SystemStatus.CONTINUE:
+            return status
+
+        return self._dispatch(context, AppSubsystem, _late_update)
+
+    def _run_fixed_updates(self, context: SystemContext) -> SystemStatus:
+        time_subsystem: TimeSubsystem | None = context.engine.get_subsystem(TimeSubsystem)
+        if time_subsystem is None:
+            return self._dispatch(context, AppSubsystem, _fixed_update)
+
+        while time_subsystem._consume_fixed_step():
+            status: SystemStatus = self._dispatch(context, AppSubsystem, _fixed_update)
             if status is not SystemStatus.CONTINUE:
                 return status
 

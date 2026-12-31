@@ -1,8 +1,7 @@
-"""EventSubsystem의 리스너 관리, 더블 버퍼링, SDL 이벤트 폴링 및 창 이벤트 연동을 검증합니다."""
+"""EventSubsystem의 리스너 관리, 더블 버퍼링, GLFW 이벤트 폴링 및 창 이벤트 연동을 검증합니다."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
@@ -20,77 +19,14 @@ from anaheim.platform import (
     DisplayShowMode,
     DisplaySubsystem,
     EventSubsystem,
+    InputScrollEvent,
 )
-from anaheim.platform import event_subsystem as event_subsystem_module
 
-from .conftest import MockCDataInt, MockSDL
-
-
-@dataclass(slots=True)
-class MockWindowEvent:
-    """모의 SDL 창 이벤트 구조체."""
-
-    windowID: int | MockCDataInt = 0
-    """이벤트 대상 창 식별자."""
-
-    data1: int = 0
-    """첫 번째 이벤트 데이터."""
-
-    data2: int = 0
-    """두 번째 이벤트 데이터."""
-
-
-@dataclass(slots=True)
-class MockEvent:
-    """모의 SDL 이벤트 구조체."""
-
-    type: int | MockCDataInt = 0
-    """이벤트 타입 코드."""
-
-    window: MockWindowEvent = field(default_factory=MockWindowEvent)
-    """창 이벤트 페이로드."""
-
-
-class MockEventSDL:
-    """EventSubsystem 단위 테스트용 모의 SDL3 이벤트 바인딩."""
-
-    EVENT_QUIT: int = 0x100
-    EVENT_WINDOW_FIRST: int = 0x200
-    EVENT_WINDOW_MOVED: int = 0x204
-    EVENT_WINDOW_RESIZED: int = 0x205
-    EVENT_WINDOW_FOCUS_GAINED: int = 0x20C
-    EVENT_WINDOW_FOCUS_LOST: int = 0x20D
-    EVENT_WINDOW_CLOSE_REQUESTED: int = 0x210
-    EVENT_WINDOW_LAST: int = 0x2FF
-
-    def __init__(self) -> None:
-        self.events: list[MockEvent] = []
-
-    def CreateEvent(self) -> MockEvent:
-        """빈 모의 이벤트 버퍼를 생성합니다."""
-        return MockEvent()
-
-    def PollEvent(self, event: MockEvent) -> bool:
-        """큐에서 다음 이벤트를 꺼내 버퍼에 채웁니다."""
-        if not self.events:
-            return False
-
-        next_event: MockEvent = self.events.pop(0)
-        event.type = next_event.type
-        event.window = next_event.window
-        return True
+from .conftest import MockGLFW
 
 
 class _UnsupportedEvent:
     """지원하지 않는 임의 이벤트 타입."""
-
-
-@pytest.fixture
-def mock_event_sdl(monkeypatch: pytest.MonkeyPatch) -> MockEventSDL:
-    """EventSubsystem의 SDL 참조를 모의 이벤트 바인딩으로 교체합니다."""
-    sdl: MockEventSDL = MockEventSDL()
-    monkeypatch.setattr(event_subsystem_module, "SDL", sdl)
-    return sdl
 
 
 @pytest.fixture
@@ -194,55 +130,53 @@ def test_on_tick_clears_read_buffer_even_on_listener_error(context: SystemContex
     assert attempts == 1
 
 
-def test_on_pre_tick_returns_success_on_quit_event(mock_event_sdl: MockEventSDL, context: SystemContext) -> None:
-    """EVENT_QUIT 수신 시 on_pre_tick이 SystemStatus.SUCCESS를 반환하는지 검증합니다."""
-    subsystem: EventSubsystem = EventSubsystem()
-    mock_event_sdl.events.append(MockEvent(type=MockCDataInt(mock_event_sdl.EVENT_QUIT)))
+def test_window_callbacks_are_not_connected_without_event_subsystem(mock_glfw: MockGLFW) -> None:
+    """EventSubsystem이 없으면 창 콜백을 연결하지 않고 창을 생성·종료하는지 검증합니다."""
+    engine: Engine = Engine()
+    display_subsystem: DisplaySubsystem = engine.add_subsystem(DisplaySubsystem)
+    context: SystemContext = SystemContext(engine, App())
+    assert engine.startup(context) is SystemStatus.CONTINUE
 
-    assert subsystem.on_pre_tick(context) is SystemStatus.SUCCESS
+    display_subsystem.create_display()
+    (window,) = mock_glfw.windows.values()
+    assert window.callbacks == {}
+
+    engine.shutdown(context)
+    assert mock_glfw.windows == {}
 
 
-def test_on_pre_tick_translates_window_events_and_sets_should_close(
-    mock_sdl: MockSDL,
-    mock_event_sdl: MockEventSDL,
-) -> None:
-    """SDL 창 이벤트가 내부 이벤트로 변환되고 닫기 요청 시 should_close가 설정되는지 검증합니다."""
+def test_on_pre_tick_translates_window_events_and_sets_should_close(mock_glfw: MockGLFW) -> None:
+    """GLFW 창 콜백이 내부 이벤트로 변환되고 닫기 요청 시 should_close가 설정되는지 검증합니다."""
     engine: Engine = Engine()
     event_subsystem: EventSubsystem = engine.add_subsystem(EventSubsystem)
     display_subsystem: DisplaySubsystem = engine.add_subsystem(DisplaySubsystem)
     context: SystemContext = SystemContext(engine, App())
+    assert engine.startup(context) is SystemStatus.CONTINUE
 
     window: Display = display_subsystem.create_display(DisplayOptions(show_mode=DisplayShowMode.HIDDEN))
+    other: Display = display_subsystem.create_display(DisplayOptions(show_mode=DisplayShowMode.HIDDEN))
     received: list[object] = []
     for event_type in (
         DisplayCloseEvent,
         DisplayFocusEvent,
         DisplayMoveEvent,
         DisplayResizeEvent,
+        InputScrollEvent,
     ):
         event_subsystem.add_listener(event_type, received.append)
 
-    mock_event_sdl.events.extend(
-        [
-            MockEvent(type=0x999),
-            MockEvent(type=mock_event_sdl.EVENT_WINDOW_FIRST + 1, window=MockWindowEvent(windowID=window.id)),
-            MockEvent(
-                type=mock_event_sdl.EVENT_WINDOW_MOVED,
-                window=MockWindowEvent(windowID=MockCDataInt(window.id), data1=12, data2=34),
-            ),
-            MockEvent(
-                type=mock_event_sdl.EVENT_WINDOW_RESIZED,
-                window=MockWindowEvent(windowID=window.id, data1=800, data2=600),
-            ),
-            MockEvent(type=mock_event_sdl.EVENT_WINDOW_FOCUS_GAINED, window=MockWindowEvent(windowID=window.id)),
-            MockEvent(type=mock_event_sdl.EVENT_WINDOW_FOCUS_LOST, window=MockWindowEvent(windowID=window.id)),
-            MockEvent(type=mock_event_sdl.EVENT_WINDOW_CLOSE_REQUESTED, window=MockWindowEvent(windowID=window.id)),
-            MockEvent(type=mock_event_sdl.EVENT_WINDOW_CLOSE_REQUESTED, window=MockWindowEvent(windowID=999)),
-        ]
-    )
+    handle: object = next(iter(mock_glfw.windows))
+    mock_glfw.emit(handle, "pos", 12, 34)
+    mock_glfw.emit(handle, "size", 800, 600)
+    mock_glfw.emit(handle, "focus", 1)
+    mock_glfw.emit(handle, "focus", 0)
+    mock_glfw.emit(handle, "scroll", 0.5, -1.0)
+    mock_glfw.emit(handle, "close")
 
     assert event_subsystem.on_pre_tick(context) is SystemStatus.CONTINUE
     assert window.should_close is True
+    assert other.should_close is False
+    assert received == []
 
     assert event_subsystem.on_tick(context) is SystemStatus.CONTINUE
     assert received == [
@@ -250,8 +184,8 @@ def test_on_pre_tick_translates_window_events_and_sets_should_close(
         DisplayResizeEvent(display_id=window.id, client_size=(800, 600)),
         DisplayFocusEvent(display_id=window.id, is_focused=True),
         DisplayFocusEvent(display_id=window.id, is_focused=False),
+        InputScrollEvent(display_id=window.id, offset=(0.5, -1.0)),
         DisplayCloseEvent(display_id=window.id),
-        DisplayCloseEvent(display_id=999),
     ]
 
 
@@ -287,7 +221,7 @@ def test_unsupported_event_type_raises_type_error() -> None:
         subsystem.remove_listener(unsupported_type, 1)
 
 
-def test_display_subsystem_emits_create_and_destroy_events(mock_sdl: MockSDL) -> None:
+def test_display_subsystem_emits_create_and_destroy_events(mock_glfw: MockGLFW) -> None:
     """DisplaySubsystem 연동 시 창 생성·파괴 이벤트가 EventSubsystem으로 전달되는지 검증합니다."""
     engine: Engine = Engine()
     app: App = App()

@@ -11,6 +11,7 @@ from .subsystem import Subsystem
 from .system import System
 from .system_context import SystemContext
 from .system_status import SystemStatus
+from .time_subsystem import TimeSubsystem
 
 __all__ = [
     "App",
@@ -23,4 +24,5 @@ __all__ = [
     "System",
     "SystemContext",
     "SystemStatus",
+    "TimeSubsystem",
 ]
