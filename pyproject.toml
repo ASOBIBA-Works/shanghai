@@ -33,7 +33,7 @@ line-ending = "auto"
 select = ["E", "F", "I", "UP", "B", "SIM", "RET"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/runtime/shanghai/platform/input_states.py" = ["E741"]
+"src/runtime/shanghai/platform/_input.py" = ["E741"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["shanghai", "editor"]

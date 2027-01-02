@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from shanghai.graphics import (
+from shanghai.graphics.gpu import (
     GPUBuffer,
     GPUBufferLocation,
     GPUBufferOptions,

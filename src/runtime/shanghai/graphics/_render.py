@@ -1,0 +1,324 @@
+"""창별 스왑 체인과 프레임 렌더링 콜백을 관리하는 서브시스템을 제공합니다."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, override
+
+from ..core import ConnectionID, EngineSubsystem, Signal, SystemStatus
+from ..platform import Display, DisplayCloseEvent, DisplayCreateEvent, DisplaySubsystem
+from .gpu import (
+    GPUColorTargetOptions,
+    GPUDepthStencilTargetOptions,
+    GPUDevice,
+    GPUDeviceOptions,
+    GPULoadOp,
+    GPUStoreOp,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from ..core import SystemContext
+    from .gpu import GPUCommandBuffer, GPUSwapChain, GPUTarget
+
+
+class RenderSubsystem(EngineSubsystem):
+    """GPU 장치 수명, 창별 스왑 체인 관리 및 프레임 렌더링 명령 기록을 제공합니다."""
+
+    def __init__(self) -> None:
+        """빈 장치·스왑 체인 상태로 렌더 서브시스템을 초기화합니다."""
+        super().__init__(20)
+        self._device: GPUDevice | None = None
+        self._command_buffer: GPUCommandBuffer | None = None
+        self._swap_chains: dict[int, GPUSwapChain] = {}
+        self._render_signal: Signal[SystemContext] = Signal()
+        self._display_subsystem: DisplaySubsystem | None = None
+
+    @property
+    def device(self) -> GPUDevice | None:
+        """소유 중인 GPU 장치를 반환하며 시작 전·종료 후에는 None을 반환합니다."""
+        return self._device
+
+    @property
+    def command_buffer(self) -> GPUCommandBuffer | None:
+        """렌더 콜백이 기록 중인 명령 버퍼를 반환하며, 콜백 밖에서는 None입니다."""
+        return self._command_buffer
+
+    @override
+    def on_startup(self, context: SystemContext) -> SystemStatus:
+        """엔진이 해당 서브시스템을 초기화할 때 GPU 장치를 생성하고 기존 창을 연결합니다.
+
+        Args:
+            context: 실행 중인 엔진과 앱에 접근할 컨텍스트
+
+        Returns:
+            초기화 성공 시 CONTINUE
+
+        Raises:
+            RuntimeError: GPU 장치 생성 또는 기존 창 연결에 실패한 경우
+        """
+        self._device = GPUDevice.create(GPUDeviceOptions())
+
+        self._display_subsystem = context.engine.get_subsystem(DisplaySubsystem)
+        if self._display_subsystem is not None:
+            self._attach_existing_displays(self._display_subsystem)
+
+        return SystemStatus.CONTINUE
+
+    @override
+    def on_post_tick(self, context: SystemContext) -> SystemStatus:
+        """앱 갱신이 끝난 뒤 등록된 각 창에 한 프레임의 렌더링 명령을 기록·제출합니다.
+
+        Args:
+            context: 실행 중인 엔진과 앱에 접근할 컨텍스트
+
+        Returns:
+            프레임 제출을 마치면 CONTINUE
+
+        Raises:
+            RuntimeError: 명령 버퍼 획득, 타깃 획득, 패스 기록, 제출 또는 화면 표시에 실패한 경우
+
+        Note:
+            EventSubsystem이 등록된 경우 창 닫기 요청 시 DisplayCloseEvent가 on_tick에 전달되어
+            DisplaySubsystem.on_post_tick보다 먼저 스왑 체인이 해제됩니다.
+            destroy_display()를 직접 호출하는 경우에는 먼저 detach_display()를 호출해야 합니다.
+            타깃을 획득한 모든 창의 기록과 제출이 성공해야 화면에 표시하며, 그 전에 실패하면 해당 프레임을 버립니다.
+            표시 단계에서는 한 창이 실패해도 나머지 창을 모두 표시한 뒤 첫 번째 오류를 전달합니다.
+        """
+        device: GPUDevice | None = self._device
+        if device is None or not self._swap_chains:
+            return SystemStatus.CONTINUE
+
+        display_subsystem: DisplaySubsystem | None = context.engine.get_subsystem(DisplaySubsystem)
+        command_buffer: GPUCommandBuffer = device.create_gpu_command_buffer()
+        acquired_swap_chains: list[GPUSwapChain] = []
+        try:
+            for display_id, swap_chain in tuple(self._swap_chains.items()):
+                if display_subsystem is not None:
+                    display: Display | None = display_subsystem.find_display_by_id(display_id)
+                    if display is None or display.should_close:
+                        continue
+
+                color_target: GPUTarget | None = swap_chain.acquire_color_target()
+                if color_target is None:
+                    continue
+
+                acquired_swap_chains.append(swap_chain)
+                depth_target: GPUTarget = swap_chain.acquire_depth_target(device, color_target.size)
+                self._record_display(context, command_buffer, swap_chain, color_target, depth_target)
+
+            if not acquired_swap_chains:
+                command_buffer.cancel()
+                return SystemStatus.CONTINUE
+
+            command_buffer.submit()
+            self._present_swap_chains(acquired_swap_chains)
+        except BaseException:
+            # 표시하지 않은 타깃은 다음 프레임에 다시 획득해 지우므로, 제출 전 실패라면 기록한 명령만 버립니다.
+            if command_buffer.is_valid:
+                command_buffer.cancel()
+
+            raise
+
+        return SystemStatus.CONTINUE
+
+    @override
+    def on_shutdown(self, context: SystemContext) -> None:
+        """모든 스왑 체인과 GPU 장치를 역순으로 안전하게 해제합니다.
+
+        Args:
+            context: 실행 중인 엔진과 앱에 접근할 컨텍스트
+
+        Note:
+            개별 스왑 체인 해제 중 예외가 발생하더라도 나머지 스왑 체인을 끝까지 해제한 뒤 장치를 닫습니다.
+        """
+        device: GPUDevice | None = self._device
+        try:
+            if device is not None:
+                self._release_swap_chains_and_device(device)
+        finally:
+            self._command_buffer = None
+            self._display_subsystem = None
+            self._render_signal.clear()
+
+    def attach_display(self, display: Display) -> GPUSwapChain:
+        """지정한 창에 스왑 체인을 생성해 등록합니다.
+
+        Args:
+            display: 스왑 체인을 연결할 플랫폼 창
+
+        Returns:
+            새로 등록한 스왑 체인, 이미 등록되어 있으면 기존 스왑 체인
+
+        Raises:
+            RuntimeError: GPU 장치가 아직 생성되지 않았거나 스왑 체인 생성에 실패한 경우
+        """
+        existing: GPUSwapChain | None = self._swap_chains.get(display.id)
+        if existing is not None:
+            return existing
+
+        device: GPUDevice = self._require_device()
+        swap_chain: GPUSwapChain = device.create_gpu_swap_chain(display)
+        self._swap_chains[display.id] = swap_chain
+        return swap_chain
+
+    def detach_display(self, display: Display | int) -> bool:
+        """지정한 창의 스왑 체인을 해제하고 등록에서 제거합니다.
+
+        Args:
+            display: 연결을 해제할 창 객체 또는 식별자
+
+        Returns:
+            등록된 스왑 체인을 해제했으면 True, 해당 스왑 체인이 없으면 False
+
+        Raises:
+            RuntimeError: 렌더 콜백 실행 중이거나 유휴 대기·해제에 실패한 경우
+        """
+        # 다른 창의 리소스도 제출 전인 명령 버퍼가 참조하거나 이번 프레임에서 이어 그릴 수 있습니다.
+        if self._command_buffer is not None:
+            raise RuntimeError("렌더 콜백이 실행되는 동안에는 스왑 체인을 해제할 수 없습니다.")
+
+        display_id: int = display.id if isinstance(display, Display) else display
+        swap_chain: GPUSwapChain | None = self._swap_chains.get(display_id)
+        if swap_chain is None:
+            return False
+
+        device: GPUDevice | None = self._device
+        if device is not None and device.is_valid:
+            device.wait_for_idle()
+            swap_chain.release(device)
+
+        self._swap_chains.pop(display_id, None)
+        return True
+
+    def has_swap_chain(self, display_id: int) -> bool:
+        """지정한 창 식별자에 스왑 체인이 등록되어 있는지 확인합니다.
+
+        Args:
+            display_id: 조회할 창 식별자
+
+        Returns:
+            스왑 체인이 등록되어 있으면 True, 아니면 False
+        """
+        return display_id in self._swap_chains
+
+    def add_render_callback(self, callback: Callable[[SystemContext], None]) -> ConnectionID:
+        """각 창의 렌더 패스 내부에서 호출할 렌더링 콜백을 등록합니다.
+
+        Args:
+            callback: 활성 렌더 패스가 열려 있는 동안 호출될 콜백 함수
+
+        Returns:
+            등록한 콜백의 연결 식별자
+        """
+        return self._render_signal.connect(callback)
+
+    def remove_render_callback(self, connection_id: ConnectionID) -> None:
+        """지정한 연결 식별자에 해당하는 렌더링 콜백을 제거합니다.
+
+        Args:
+            connection_id: 등록 시 반환받은 연결 식별자
+        """
+        self._render_signal.disconnect(connection_id)
+
+    def on_display_create(self, event: DisplayCreateEvent) -> None:
+        """창이 생성된 뒤 호출됩니다.
+
+        Args:
+            event: 생성된 창의 이벤트 정보
+        """
+        if self._display_subsystem is None or self._device is None or not self._device.is_valid:
+            return
+
+        display: Display | None = self._display_subsystem.find_display_by_id(event.display_id)
+        if display is None:
+            return
+
+        self.attach_display(display)
+
+    def on_display_close(self, event: DisplayCloseEvent) -> None:
+        """창의 닫기 요청을 받았을 때 호출됩니다.
+
+        Args:
+            event: 닫기 요청을 받은 창의 이벤트 정보
+        """
+        self.detach_display(event.display_id)
+
+    def _record_display(
+        self,
+        context: SystemContext,
+        command_buffer: GPUCommandBuffer,
+        swap_chain: GPUSwapChain,
+        color_target: GPUTarget,
+        depth_target: GPUTarget,
+    ) -> None:
+        with command_buffer.begin_render_pass(
+            GPUColorTargetOptions(
+                target=color_target,
+                load_op=GPULoadOp.CLEAR,
+                store_op=GPUStoreOp.STORE,
+                clear_color=swap_chain.clear_color,
+            ),
+            GPUDepthStencilTargetOptions(
+                target=depth_target,
+                load_op=GPULoadOp.CLEAR,
+                store_op=GPUStoreOp.DONT_CARE,
+                clear_depth=1.0,
+            ),
+            display=swap_chain.display,
+        ):
+            self._command_buffer = command_buffer
+            try:
+                self._render_signal.emit(context)
+            finally:
+                self._command_buffer = None
+
+    @staticmethod
+    def _present_swap_chains(swap_chains: list[GPUSwapChain]) -> None:
+        first_error: RuntimeError | None = None
+        for swap_chain in swap_chains:
+            try:
+                swap_chain.present()
+            except RuntimeError as error:
+                if first_error is None:
+                    first_error = error
+                else:
+                    first_error.add_note(f"다른 창의 표시도 실패했습니다. {error}")
+
+        if first_error is not None:
+            raise first_error
+
+    def _require_device(self) -> GPUDevice:
+        if self._device is None or not self._device.is_valid:
+            raise RuntimeError("GPU 장치가 시작되지 않았거나 이미 종료되었습니다.")
+
+        return self._device
+
+    def _attach_existing_displays(self, display_subsystem: DisplaySubsystem) -> None:
+        for display in display_subsystem.displays:
+            self.attach_display(display)
+
+    def _release_swap_chains_and_device(self, device: GPUDevice) -> None:
+        first_error: BaseException | None = None
+        try:
+            if device.is_valid:
+                try:
+                    device.wait_for_idle()
+                except BaseException as error:
+                    first_error = error
+
+            for display_id in tuple(reversed(self._swap_chains)):
+                swap_chain: GPUSwapChain = self._swap_chains.pop(display_id)
+                if device.is_valid:
+                    try:
+                        swap_chain.release(device)
+                    except BaseException as error:
+                        if first_error is None:
+                            first_error = error
+        finally:
+            device.release()
+            if self._device is device:
+                self._device = None
+
+        if first_error is not None:
+            raise first_error
