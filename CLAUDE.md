@@ -118,6 +118,7 @@
 - 와일드카드 임포트(`from module import *`)는 사용하지 않는다.
 - 같은 최상위 패키지 내부는 상대 임포트(`from .module`, `from ..package`)를, 다른 최상위 패키지와 테스트 대상은 절대 임포트(`from shanghai...`)를 사용한다.
 - 타입 힌트 전용 임포트나 순환 임포트 방지가 필요한 모듈은 `if TYPE_CHECKING:` 블록에 둔다. 단, 표준 라이브러리는 타입 힌트에만 쓰더라도 파일 상단에서 바로 임포트한다.
+- `if TYPE_CHECKING:` 블록의 이름을 어노테이션에 사용하는 모듈은 `from __future__ import annotations`를 선언하고, 어노테이션을 따옴표로 감싸지 않는다.
 
 ### Google 스타일 Docstring
 
